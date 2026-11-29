@@ -38,6 +38,9 @@ class Document:
     name: str
     media_type: str
     data: bytes
+    # A scan's word-for-word copy, made once by a vision model (app.extraction.transcribe): what its
+    # quotes are checked against. None for a document whose text can be read from it.
+    text: str | None = None
 
 
 class DocumentReader(Protocol):

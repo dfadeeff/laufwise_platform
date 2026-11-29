@@ -35,6 +35,7 @@ from app.db.models import CaseRun
 from app.definitions import service as definitions
 from app.extraction.reader import Document
 from app.extraction.text import text_of
+from app.extraction.transcribe import Transcriber, TranscriptionUnavailable, with_transcripts
 from app.files.store import blob_store
 from app.kernel.modules import workflow as find_workflow
 from app.kernel.workflows import Workflow
@@ -188,7 +189,22 @@ async def _claim(session: AsyncSession, run_id) -> tuple[CaseRun, str] | None:
     return run, step
 
 
-async def assess(sessionmaker, run_id, model: AssessModel | None = None) -> None:
+async def _with_kept_transcripts(sessionmaker, tenant_id, file_ids: list, files: list[Document], using) -> list[Document]:
+    """The case's files, each scan carrying its copy: made once, then kept with the file, before
+    anything else can fail, so a later run reads the same copy and pays for it only once."""
+    copied = await with_transcripts(files, using)
+    made = [(fid, c.text) for fid, f, c in zip(file_ids, files, copied) if f.text is None and c.text is not None]
+    if made:
+        async with sessionmaker() as session:
+            for fid, text in made:
+                await repo.keep_transcript(session, fid, tenant_id, text)
+            await session.commit()
+    return copied
+
+
+async def assess(
+    sessionmaker, run_id, model: AssessModel | None = None, transcriber: Transcriber | None = None
+) -> None:
     """Assess one held run and go on with it. Never raises: what went wrong is on the case."""
     async with sessionmaker() as session:
         claimed = await _claim(session, run_id)
@@ -201,15 +217,14 @@ async def assess(sessionmaker, run_id, model: AssessModel | None = None) -> None
         found = find_workflow(agent.workflow_key)
         workflow = await definitions.workflow_of_version(session, run.definition_version_id, found[1])
         store = blob_store()
-        files = [
-            Document(f.name, f.media_type, await store.get(f.storage_key))
-            for f in await repo.workflow_case_files(session, case.id)
-        ]
+        stored = await repo.workflow_case_files(session, case.id)
+        files = [Document(f.name, f.media_type, await store.get(f.storage_key), text=f.transcript) for f in stored]
         case_input, settings, revision = dict(case.input), dict(agent.settings or {}), run.input_revision
     try:
+        files = await _with_kept_transcripts(sessionmaker, run.tenant_id, [f.id for f in stored], files, transcriber)
         assessment, trace = await assess_case(model or assess_model(), workflow, step, case_input, settings, files)
         failure = None
-    except (AssessUnavailable, AssessmentRefused) as exc:
+    except (AssessUnavailable, AssessmentRefused, TranscriptionUnavailable) as exc:
         assessment, trace, failure = None, [], str(exc)[:1000]
     except Exception as exc:  # noqa: BLE001 — recorded, so a person sees why
         log.exception("assessment of run %s failed", run_id)
@@ -240,11 +255,11 @@ async def pending(session: AsyncSession) -> list:
     return [r.id for r in held if (step := runs.assessing(r)) and _lease_free(r.outputs[step], now)]
 
 
-async def sweep(sessionmaker, model: AssessModel | None = None) -> int:
+async def sweep(sessionmaker, model: AssessModel | None = None, transcriber: Transcriber | None = None) -> int:
     async with sessionmaker() as session:
         ids = await pending(session)
     for run_id in ids:
-        await assess(sessionmaker, run_id, model)
+        await assess(sessionmaker, run_id, model, transcriber)
     return len(ids)
 
 

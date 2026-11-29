@@ -33,6 +33,7 @@ from app.workflow_agents import runs
 from app.evals.scoring import ModelJudge, render_platform, score
 from app.extraction.reader import Document, OpenAIReader
 from app.extraction.strict import strict
+from app.extraction.transcribe import with_transcripts
 from app.kernel.definitions import DEFINITIONS, bundles_dir, read_definition, workflow_from
 
 SETTINGS = {"basis": "unit_share", "sender": "Hausverwaltung Muster", "payment_days": 30}
@@ -52,6 +53,10 @@ async def _answer(args) -> str:
         return render_platform(json.loads(Path(args.snapshot).read_text(encoding="utf-8"))["cases"][args.case])
     content = _definition(args)
     docs = [Document(Path(d).name, "application/pdf", Path(d).read_bytes()) for d in args.doc]
+    docs = await with_transcripts(docs)  # a scan is copied out once, as the platform does (NK-05)
+    for d in docs:
+        if d.text is not None and args.out:
+            Path(args.out).with_suffix(f".{Path(d.name).stem}.transcript.txt").write_text(d.text, encoding="utf-8")
     workflow = workflow_from(content, bundles_dir())
     answers = []
     # One case per unit the task covers (NK-04: two flats of one landlord), each named to the reader.

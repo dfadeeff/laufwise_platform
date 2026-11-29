@@ -1,7 +1,8 @@
 """The text of a stored document, for checking what a model read against it (ADR-0033).
 
 Only for the check: the model reads the original file. A scanned PDF or an image has no text
-layer, so nothing it read can be confirmed and every value is listed for checking.
+layer, so nothing it read can be confirmed and every value is listed for checking. Its transcript,
+when one was made (`Document.text`), is its text: an assessment's quotes are checked against it.
 """
 
 from __future__ import annotations
@@ -15,6 +16,8 @@ from app.extraction.reader import Document
 
 
 def text_of(doc: Document) -> str:
+    if doc.text is not None:
+        return doc.text
     if doc.media_type == "application/pdf":
         try:
             return "\n".join(page.extract_text() or "" for page in PdfReader(io.BytesIO(doc.data)).pages)
@@ -23,3 +26,10 @@ def text_of(doc: Document) -> str:
     if doc.media_type.startswith("text/"):
         return doc.data.decode("utf-8", errors="replace")
     return ""
+
+
+def needs_transcript(doc: Document) -> bool:
+    """A picture, or a PDF with no text in it (a scan): nothing in it can be quoted without a copy."""
+    if doc.text is not None:
+        return False
+    return doc.media_type.startswith("image/") or (doc.media_type == "application/pdf" and not text_of(doc).strip())

@@ -239,6 +239,15 @@ async def workflow_case_files(session: AsyncSession, case_id: uuid.UUID) -> list
     return list((await session.execute(stmt)).scalars().all())
 
 
+async def keep_transcript(session: AsyncSession, file_id: uuid.UUID, tenant_id: uuid.UUID, text: str) -> None:
+    """Keep a scan's copy with its file, once: a copy already kept is not replaced."""
+    await session.execute(
+        update(StoredFile)
+        .where(StoredFile.id == file_id, StoredFile.tenant_id == tenant_id, StoredFile.transcript.is_(None))
+        .values(transcript=text)
+    )
+
+
 async def workflow_case_events(
     session: AsyncSession, case_id: uuid.UUID
 ) -> list[WorkflowCaseEvent]:
