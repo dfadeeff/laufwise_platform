@@ -29,7 +29,21 @@ def text_of(doc: Document) -> str:
 
 
 def needs_transcript(doc: Document) -> bool:
-    """A picture, or a PDF with no text in it (a scan): nothing in it can be quoted without a copy."""
+    """Find image scans, including image-only pages in otherwise searchable PDFs."""
     if doc.text is not None:
         return False
-    return doc.media_type.startswith("image/") or (doc.media_type == "application/pdf" and not text_of(doc).strip())
+    if doc.media_type.startswith("image/"):
+        return True
+    if doc.media_type != "application/pdf":
+        return False
+    try:
+        reader = PdfReader(io.BytesIO(doc.data))
+        pages_with_text = False
+        for page in reader.pages:
+            if (page.extract_text() or "").strip():
+                pages_with_text = True
+            elif len(page.images):
+                return True
+        return not pages_with_text
+    except PdfReadError:
+        return True

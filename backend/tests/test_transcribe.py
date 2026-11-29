@@ -100,7 +100,7 @@ def test_a_quote_from_a_scanned_lease_is_checked_against_its_transcript() -> Non
 def _openai(response: dict | None, seen: list[dict], status: int = 200) -> httpx.MockTransport:
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(json.loads(request.content))
-        return httpx.Response(status, json=response or {"error": "down"})
+        return httpx.Response(status, json={"status": "completed", **response} if response else {"error": "down"})
 
     return httpx.MockTransport(handler)
 
@@ -134,3 +134,29 @@ def test_a_transcriber_that_cannot_read_says_so(response, status, match) -> None
     transcriber = OpenAITranscriber("key", "m", _openai(response, [], status))
     with pytest.raises(TranscriptionUnavailable, match=match):
         asyncio.run(transcriber.transcribe(Document("scan.pdf", "application/pdf", scanned_pdf())))
+
+
+@pytest.mark.parametrize(
+    ("response_status", "content", "match"),
+    [
+        ("incomplete", TRANSCRIPT, "incomplete"),
+        ("completed", "--- Seite 2 ---\nText", "page coverage"),
+    ],
+)
+def test_a_partial_transcript_is_never_accepted(response_status, content, match) -> None:
+    response = {"status": response_status, "output": [{"content": [{"type": "output_text", "text": content}]}]}
+    using = OpenAITranscriber("key", "m", _openai(response, []))
+    with pytest.raises(TranscriptionUnavailable, match=match):
+        asyncio.run(using.transcribe(Document("scan.pdf", "application/pdf", scanned_pdf())))
+
+
+def test_mixed_pdf_with_a_scanned_page_needs_transcription() -> None:
+    from pypdf import PdfWriter
+
+    writer = PdfWriter()
+    writer.append(io.BytesIO(text_pdf()))
+    writer.append(io.BytesIO(scanned_pdf()))
+    output = io.BytesIO()
+    writer.write(output)
+
+    assert needs_transcript(Document("Mietvertrag.pdf", "application/pdf", output.getvalue()))

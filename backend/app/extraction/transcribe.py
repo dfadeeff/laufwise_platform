@@ -14,10 +14,14 @@ checking); the copy makes that a comparison of lines instead of a reading of pag
 from __future__ import annotations
 
 import asyncio
+import io
+import re
 from dataclasses import replace
 from typing import Protocol
 
 import httpx
+from pypdf import PdfReader
+from pypdf.errors import PdfReadError
 
 from app.config import settings
 from app.extraction.reader import Document, _part
@@ -55,6 +59,7 @@ class OpenAITranscriber:
     async def transcribe(self, doc: Document) -> str:
         body = {
             "model": self.model,
+            "store": False,
             "input": [
                 {"role": "system", "content": [{"type": "input_text", "text": SYSTEM}]},
                 {"role": "user", "content": [
@@ -74,8 +79,11 @@ class OpenAITranscriber:
             raise TranscriptionUnavailable(f"{doc.name}: the model did not answer: {exc}") from exc
         if res.status_code != 200:
             raise TranscriptionUnavailable(f"{doc.name}: the model refused: {res.status_code} {res.text[:300]}")
+        payload = res.json()
+        if payload.get("status") != "completed":
+            raise TranscriptionUnavailable(f"{doc.name}: the transcript response is incomplete.")
         text = ""
-        for item in res.json().get("output", []):
+        for item in payload.get("output", []):
             for part in item.get("content") or []:
                 if part.get("type") == "refusal":
                     raise TranscriptionUnavailable(f"{doc.name}: the model declined: {part.get('refusal')}")
@@ -83,6 +91,13 @@ class OpenAITranscriber:
                     text += part["text"]
         if not text.strip():
             raise TranscriptionUnavailable(f"{doc.name}: the model returned no text")
+        try:
+            page_count = len(PdfReader(io.BytesIO(doc.data)).pages) if doc.media_type == "application/pdf" else 1
+        except PdfReadError as exc:
+            raise TranscriptionUnavailable(f"{doc.name}: could not verify the PDF page count.") from exc
+        pages = re.findall(r"^--- Seite ([1-9][0-9]*) ---[ \t]*\r?$", text, re.MULTILINE)
+        if pages != [str(number) for number in range(1, page_count + 1)]:
+            raise TranscriptionUnavailable(f"{doc.name}: the transcript has incomplete page coverage.")
         return text
 
 
