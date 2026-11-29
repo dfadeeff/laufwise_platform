@@ -79,6 +79,9 @@ class StoredFile(Base):
     size_bytes: Mapped[int] = mapped_column(Integer)
     sha256: Mapped[str] = mapped_column(String(64))
     storage_key: Mapped[str] = mapped_column(String(200))
+    # A scan's word-for-word copy, made once by a vision model when it is first assessed: what its
+    # quotes are checked against (app.extraction.transcribe). None until then, and for any file with text.
+    transcript: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = created_at()
 
 
