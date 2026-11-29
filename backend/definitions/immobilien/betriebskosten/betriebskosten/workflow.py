@@ -10,9 +10,9 @@ from __future__ import annotations
 
 import dataclasses
 from dataclasses import dataclass
-from decimal import InvalidOperation
+from decimal import Decimal, InvalidOperation
 
-from betriebskosten.calculate import catalogue_from, settle
+from betriebskosten.calculate import _deadline, catalogue_from, settle
 from sdk import from_plain, plain
 from betriebskosten.model import (
     ALLOCATION_LABELS,
@@ -20,6 +20,9 @@ from betriebskosten.model import (
     Case,
     CaseError,
     Policy,
+    Review,
+    ReviewAdvance,
+    ReviewPosition,
     Settlement,
     parse_case,
 )
@@ -53,7 +56,7 @@ def _parse(raw: dict, settings: dict) -> _Parsed:
     ]
     if not raw.get("positions"):
         missing.append("mindestens eine Position")
-    if not raw.get("tenancies"):
+    if not raw.get("tenancies") and not (raw.get("weg") and raw.get("review_questions")):
         missing.append("mindestens ein Mietverhältnis")
     if missing:
         raise InputError([f"Es fehlt: {', '.join(missing)}."])
@@ -65,6 +68,8 @@ def _parse(raw: dict, settings: dict) -> _Parsed:
         raise InputError([f"Es fehlt das Feld „{exc.args[0]}“."]) from exc
     except (ValueError, TypeError, InvalidOperation) as exc:
         raise InputError([f"Ein Wert ist ungültig (Datum als JJJJ-MM-TT, Beträge als 12.34): {exc}"]) from exc
+    if not case.tenancies and not (case.weg is not None and case.review_questions):
+        raise InputError(["Es fehlt mindestens ein Mietverhältnis."])
     policy = Policy(
         basis=settings.get("basis") or None,
         sender=(settings.get("sender") or "").strip(),
@@ -73,6 +78,24 @@ def _parse(raw: dict, settings: dict) -> _Parsed:
         require_payment_and_allocation_evidence=settings.get("require_payment_and_allocation_evidence") is True,
     )
     return _Parsed(case, policy)
+
+
+def _review(case: Case) -> dict:
+    """Project source-backed figures for a blocked WEG case without a tenant balance."""
+    positions = []
+    for position in case.positions:
+        co2 = position.co2
+        net_heat = None
+        if co2 is not None:
+            net_heat = position.amount if co2.already_deducted else position.amount - co2.landlord_share
+        positions.append(ReviewPosition(
+            position.id, position.label, position.category, position.source, position.amount, position.weg_key,
+            position.allocation, co2, net_heat, position.review,
+        ))
+    return {"review": plain(Review(
+        case.weg, _deadline(case.period_end), tuple(positions),
+        tuple(ReviewAdvance(t.tenant, t.monthly_advance, t.advances_paid) for t in case.tenancies),
+    ))}
 
 
 # The input field the Messdienst's figure goes into: once it is there, the open pool splits.
@@ -93,6 +116,7 @@ def compute_step(raw: dict, settings: dict, rules: dict) -> dict:
         result = {k: v for k, v in plain(settlement).items() if k not in ("questions", "assumptions")}
     return {
         "result": result,
+        "review": _review(parsed.case) if settlement.questions and parsed.case.weg is not None else None,
         "questions": list(settlement.questions),
         "assumptions": list(settlement.assumptions),
         "waiting_for": [
@@ -111,9 +135,20 @@ def _settlement(result: dict) -> Settlement:
     return from_plain(Settlement, {**result, "questions": [], "assumptions": []})
 
 
-def check_step(raw: dict, settings: dict, rules: dict, result: dict) -> list[str]:
+def check_step(raw: dict, settings: dict, rules: dict, result: dict, *, review: bool = False) -> list[str]:
     """The postcondition: re-derives the result's invariants from the input and the rules."""
     parsed = _parse(raw, settings)
+    if review:
+        if parsed.case.weg is None or result != _review(parsed.case):
+            return ["The review differs from the source figures."]
+        for source, line in zip(parsed.case.positions, result["review"]["positions"], strict=True):
+            if source.co2 is not None:
+                gross = Decimal(line["net_heating_cost"])
+                if not source.co2.already_deducted:
+                    gross += source.co2.landlord_share
+                if gross != source.amount:
+                    return [f"{source.label}: the CO₂ deduction does not reconcile to the source."]
+        return []
     return verify(parsed.case, _settlement(result), catalogue_from(rules), parsed.policy)
 
 

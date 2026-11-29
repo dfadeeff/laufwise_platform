@@ -6,13 +6,24 @@ Match the governing lease to the unit, tenancy dates and occupant evidence. Trea
 for other occupants separately. Leave unclear tenancy facts open for review. Verify handwritten
 changes against their page and distinguish the agreement from evidence of actual payments.
 
+- review_questions: use for material conflicts across documents or missing evidence outside an
+  individual cost line. For example, if two leases may govern the same unit and period, name the
+  conflicting documents and ask the landlord which applies. An earlier lease for different
+  occupants is only background when the governing lease and period are established. Ask for a
+  property-tax notice when a document indicates a separate missing charge. Use the scope of a
+  supplied prechecked unit subtotal: a separately named later tax adjustment does not imply
+  the original tax is missing. For paid advances leave advances_paid null when undocumented;
+  the compute step asks for the payment evidence whenever it is required. Do not add evidence
+  questions for the mere absence of a WEG allocation key or for consumption details when the
+  single full-period user's unit heating charge and the applicable split are stated.
 - statement_from, statement_to: the period the Hausgeldabrechnung itself names in its heading or
   text ("für 2024" = 2024-01-01 to 2024-12-31), even when it differs from the period to settle;
   null when it names none. Never copy the settlement period into it.
-- weg: when the individual WEG statement provides the owner's totals, record the total, its labelled
-  recoverable and nonrecoverable subtotals, paid Hausgeld, printed balance and source page. Reference
-  each WEG row by its position id in the corresponding subtotal. Separate invoices, such as a
-  Grundsteuerbescheid, are outside these groups. The WEG labels describe the owner accounting.
+- weg: use only for a documented owner settlement with the printed total, recoverable and
+  nonrecoverable subtotals, paid Hausgeld and owner balance. A cost table with a total but without
+  a payment or balance is entered only under positions; set weg to null. For an owner settlement
+  reference each WEG row by its position id in its printed group and keep separate invoices outside
+  those groups. The WEG labels describe the owner accounting.
 - rent_increase.local_rent_per_sqm: only the figure a document states; empty when none does.
 - positions: one per cost row of the Hausgeldabrechnung, in its order; never the total row. Add a
   position for every cost billed to the flat in a separate document (e.g. the Grundsteuer), with
@@ -37,7 +48,7 @@ changes against their page and distinguish the agreement from evidence of actual
   operating costs belong in aufzug_betrieb. Classify unitemized general WEG costs and Erbbauzins
   separately from recoverable operating costs.
 - co2: from the unit's heating statement only. Record the landlord and tenant amounts, tenant
-  percentage, building intensity (kg CO₂/m²/year), deduction status for the amount in the input
+  percentage as points (40 % is 40), building intensity (kg CO₂/m²/year), deduction status for the amount in the input
   and the source page. Do not also record this as an exclusion. If the deduction status or tenant
   share is unclear, leave co2 empty and use review. When the same heating row also has other
   deductions, obtain a reconciled heating breakdown before calculating. Do not infer CO₂ data from

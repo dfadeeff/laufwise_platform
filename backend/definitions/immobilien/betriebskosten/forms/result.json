@@ -572,6 +572,336 @@
       "nullable": true,
       "title": "Hausgeldabrechnung des Eigentümers",
       "default": null
+    },
+    "review": {
+      "type": "object",
+      "properties": {
+        "weg": {
+          "type": "object",
+          "properties": {
+            "total": {
+              "type": "string",
+              "format": "decimal",
+              "title": "Gesamtkosten der Wohnung laut WEG (€)"
+            },
+            "recoverable": {
+              "type": "string",
+              "format": "decimal",
+              "title": "Als umlagefähig bezeichnet laut WEG (€)"
+            },
+            "owner_only": {
+              "type": "string",
+              "format": "decimal",
+              "title": "Als nicht umlagefähig bezeichnet laut WEG (€)"
+            },
+            "paid": {
+              "type": "string",
+              "format": "decimal",
+              "title": "Bezahltes Hausgeld (€)"
+            },
+            "balance": {
+              "type": "string",
+              "format": "decimal",
+              "title": "Saldo Hausgeldabrechnung (€)"
+            },
+            "source": {
+              "type": "string",
+              "title": "Fundstelle der Hausgeldabrechnung"
+            },
+            "recoverable_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "title": "Positionsnummern laut WEG umlagefähig"
+            },
+            "owner_only_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "title": "Positionsnummern laut WEG nicht umlagefähig"
+            }
+          },
+          "title": "Hausgeldabrechnung des Eigentümers"
+        },
+        "deadline": {
+          "type": "string",
+          "format": "date",
+          "title": "Zugangsfrist (§ 556 Abs. 3 BGB)"
+        },
+        "positions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "position_id": {
+                "type": "string",
+                "title": "Nr."
+              },
+              "label": {
+                "type": "string",
+                "title": "Position"
+              },
+              "category": {
+                "type": "string",
+                "enum": [
+                  {
+                    "value": "grundsteuer",
+                    "label": "Grundsteuer"
+                  },
+                  {
+                    "value": "wasser",
+                    "label": "Wasserversorgung und Entwässerung"
+                  },
+                  {
+                    "value": "heizung_warmwasser",
+                    "label": "Heizung und Warmwasser"
+                  },
+                  {
+                    "value": "aufzug_betrieb",
+                    "label": "Aufzugsbetrieb (ohne Reparaturen)"
+                  },
+                  {
+                    "value": "muell",
+                    "label": "Müllbeseitigung"
+                  },
+                  {
+                    "value": "strassenreinigung_winterdienst",
+                    "label": "Straßenreinigung und Winterdienst"
+                  },
+                  {
+                    "value": "gebaeudereinigung",
+                    "label": "Gebäudereinigung"
+                  },
+                  {
+                    "value": "gartenpflege",
+                    "label": "Gartenpflege"
+                  },
+                  {
+                    "value": "allgemeinstrom",
+                    "label": "Beleuchtung (Allgemeinstrom)"
+                  },
+                  {
+                    "value": "schornsteinfeger",
+                    "label": "Schornsteinreinigung"
+                  },
+                  {
+                    "value": "versicherung",
+                    "label": "Sach- und Haftpflichtversicherung"
+                  },
+                  {
+                    "value": "hauswart",
+                    "label": "Hauswart"
+                  },
+                  {
+                    "value": "kabel_sammelvertrag",
+                    "label": "Kabelanschluss (Sammelvertrag)"
+                  },
+                  {
+                    "value": "rauchwarnmelder_wartung",
+                    "label": "Wartung der Rauchwarnmelder"
+                  },
+                  {
+                    "value": "rauchwarnmelder_miete",
+                    "label": "Miete der Rauchwarnmelder"
+                  },
+                  {
+                    "value": "nutzerwechselgebuehr",
+                    "label": "Zwischenablesung bei Nutzerwechsel"
+                  },
+                  {
+                    "value": "erbpacht",
+                    "label": "Erbbauzins (Erbpacht)"
+                  },
+                  {
+                    "value": "weg_allgemeine_kosten",
+                    "label": "Allgemeine WEG-Kosten ohne ausgewiesene Betriebskostenart"
+                  },
+                  {
+                    "value": "verwaltung",
+                    "label": "Verwaltungskosten"
+                  },
+                  {
+                    "value": "bankgebuehren",
+                    "label": "Kontoführung und Bankgebühren"
+                  },
+                  {
+                    "value": "instandhaltungsruecklage",
+                    "label": "Zuführung zur Instandhaltungsrücklage"
+                  },
+                  {
+                    "value": "instandsetzung",
+                    "label": "Instandsetzung"
+                  },
+                  {
+                    "value": "kleinreparaturen",
+                    "label": "Kleinreparaturen"
+                  },
+                  {
+                    "value": "sonderumlage",
+                    "label": "Sonderumlage"
+                  },
+                  {
+                    "value": "dachrinnenreinigung",
+                    "label": "Dachrinnenreinigung"
+                  },
+                  {
+                    "value": "vorgeprueft",
+                    "label": "Umlagefähige Betriebskosten, als Summe von der Verwaltung geprüft"
+                  },
+                  {
+                    "value": "modernisierung",
+                    "label": "Modernisierung"
+                  }
+                ],
+                "nullable": true,
+                "title": "Zugeordnete Kostenart"
+              },
+              "source": {
+                "type": "string",
+                "title": "Fundstelle"
+              },
+              "owner_amount": {
+                "type": "string",
+                "format": "decimal",
+                "title": "Einzelbetrag laut Beleg (€)"
+              },
+              "weg_key": {
+                "type": "string",
+                "nullable": true,
+                "title": "WEG-Umlageschlüssel"
+              },
+              "allocation": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "enum": [
+                      {
+                        "value": "flaeche",
+                        "label": "Wohnfläche (m²)"
+                      },
+                      {
+                        "value": "mea",
+                        "label": "Miteigentumsanteile"
+                      },
+                      {
+                        "value": "personen",
+                        "label": "Personentage"
+                      },
+                      {
+                        "value": "wohneinheiten",
+                        "label": "Wohneinheiten"
+                      }
+                    ],
+                    "title": "Maßstab"
+                  },
+                  "total": {
+                    "type": "string",
+                    "format": "decimal",
+                    "title": "Umlagefähige Gesamtkosten des Verteilkreises (€)"
+                  },
+                  "numerator": {
+                    "type": "string",
+                    "format": "decimal",
+                    "title": "Umlagemenge der Wohnung"
+                  },
+                  "denominator": {
+                    "type": "string",
+                    "format": "decimal",
+                    "title": "Gesamte Umlagemenge des Verteilkreises"
+                  },
+                  "source": {
+                    "type": "string",
+                    "title": "Fundstelle für Gesamtkosten und Umlagemengen"
+                  },
+                  "lease_source": {
+                    "type": "string",
+                    "title": "Fundstelle für den maßgeblichen Umlageschlüssel"
+                  }
+                },
+                "nullable": true,
+                "title": "Belegte Umlage nach Mietvertrag"
+              },
+              "co2": {
+                "type": "object",
+                "properties": {
+                  "landlord_share": {
+                    "type": "string",
+                    "format": "decimal",
+                    "title": "CO₂-Anteil des Vermieters (€)"
+                  },
+                  "tenant_share": {
+                    "type": "string",
+                    "format": "decimal",
+                    "title": "CO₂-Anteil des Mieters (€)"
+                  },
+                  "tenant_percent": {
+                    "type": "string",
+                    "format": "decimal",
+                    "title": "CO₂-Anteil des Mieters (%)"
+                  },
+                  "intensity": {
+                    "type": "string",
+                    "format": "decimal",
+                    "title": "CO₂-Ausstoß (kg/m²/Jahr)"
+                  },
+                  "already_deducted": {
+                    "type": "boolean",
+                    "title": "Vermieteranteil bereits im Eingabebetrag abgezogen"
+                  },
+                  "source": {
+                    "type": "string",
+                    "title": "Fundstelle der CO₂-Aufteilung"
+                  }
+                },
+                "nullable": true,
+                "title": "CO₂-Aufteilung"
+              },
+              "net_heating_cost": {
+                "type": "string",
+                "format": "decimal",
+                "nullable": true,
+                "title": "Einzelbetrag Heizung nach CO₂-Abzug (€)"
+              },
+              "review": {
+                "type": "string",
+                "nullable": true,
+                "title": "Offene Prüfung"
+              }
+            }
+          },
+          "title": "Kostenpositionen und Belege"
+        },
+        "advances": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "tenant": {
+                "type": "string",
+                "title": "Mieter"
+              },
+              "monthly": {
+                "type": "string",
+                "format": "decimal",
+                "title": "Monatlich laut Vertrag (€)"
+              },
+              "paid": {
+                "type": "string",
+                "format": "decimal",
+                "nullable": true,
+                "title": "Tatsächlich geleistet (€)"
+              }
+            }
+          },
+          "title": "Vorauszahlungen"
+        }
+      },
+      "nullable": true,
+      "title": "Prüfentwurf für den Eigentümer",
+      "default": null
     }
   }
 }

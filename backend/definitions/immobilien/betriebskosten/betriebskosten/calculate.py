@@ -369,7 +369,7 @@ def _deadline(period_end: date) -> date:
 
 
 def settle(case: Case, catalogue: Catalogue, policy: Policy = Policy()) -> Settlement:
-    questions: list[str] = []
+    questions = list(case.review_questions)
     assumptions: list[str] = []
     protocol: list[Finding] = []
 

@@ -405,13 +405,14 @@ def test_c3_a_second_save_of_one_revision_waits_and_is_then_refused(property_wor
 
 @db
 def test_c8_a_document_behind_a_standing_result_cannot_be_detached(property_workspace) -> None:
-    _, case = _ready_case()
+    agent = _agent()
+    client.put(f"/api/v1/workflow-agents/{agent['id']}/settings", json={"settings": SETTINGS})
+    case = _case(agent["id"])
     file_id = client.post(
         "/api/v1/files", params={"name": "Hausgeld.pdf"}, content=b"%PDF-1.7\n%%EOF\n"
     ).json()["id"]
-    client.post(f"/api/v1/cases/{case['id']}/files", json={"file_id": file_id})
-    case = client.get(f"/api/v1/cases/{case['id']}").json()
-    case = _compute(case)
+    assert client.post(f"/api/v1/cases/{case['id']}/files", json={"file_id": file_id}).status_code == 200
+    case = _compute(_save(case, _fixture("u2")))
     assert case["status"] == "ready"
 
     assert client.delete(f"/api/v1/cases/{case['id']}/files/{file_id}").status_code == 409
@@ -440,3 +441,29 @@ def test_a_computed_case_shows_its_run_through_the_procedure(property_workspace)
     assert [s["step"] for s in run["steps"]] == ["compute", "check", "disputed", "letters", "payment"]
     assert run["waiting_for"] == [] and run["expires_at"] is None
     assert case["events"][-1]["kind"] == "computed"
+
+
+@db
+def test_evidence_cannot_change_behind_a_blocked_review(property_workspace) -> None:
+    case = _case(_agent()["id"])
+    path = f"/api/v1/cases/{case['id']}"
+    files = [
+        client.post("/api/v1/files", params={"name": f"{n}.txt"}, content=n.encode()).json()["id"]
+        for n in ("original", "additional")
+    ]
+    assert client.post(f"{path}/files", json={"file_id": files[0]}).status_code == 200
+
+    async def seed_review(session):
+        row = await session.get(WorkflowCase, uuid.UUID(case["id"]))
+        row.status = "blocked"
+        row.result = {"review": {"verified": "source evidence"}}
+        row.computed_revision = row.input_revision
+        await session.commit()
+
+    _run_db(seed_review)
+    assert client.delete(f"{path}/files/{files[0]}").status_code == 409
+    assert client.post(f"{path}/files", json={"file_id": files[1]}).status_code == 409
+    current = client.get(path).json()
+    assert [file["id"] for file in current["files"]] == files[:1]
+    _save(current, _fixture("u1"))
+    assert client.delete(f"{path}/files/{files[0]}").status_code == 200

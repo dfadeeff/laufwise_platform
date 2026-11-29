@@ -671,6 +671,13 @@
       "nullable": true,
       "title": "Hausgeldabrechnung des Eigentümers",
       "default": null
+    },
+    "review_questions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "title": "Offene Nachweise zur Abrechnung"
     }
   }
 }

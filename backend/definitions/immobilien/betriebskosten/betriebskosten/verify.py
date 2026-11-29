@@ -34,6 +34,8 @@ def verify(
         return ["the settlement has open questions"]
 
     problems: list[str] = []
+    if case.review_questions:
+        problems.append("the case still has unresolved evidence questions")
     if settlement.weg != case.weg:
         problems.append("owner accounting differs from the reconciled WEG statement")
     positions = {p.id: p for p in case.positions}

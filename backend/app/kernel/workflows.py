@@ -40,6 +40,7 @@ class Computed:
     # Input fields that are a person's judgment and must be decided before there is a result
     # (ADR-0039 D3, the decide step). Asking for one means giving no result.
     decide: tuple[str, ...] = ()
+    review: dict | None = None  # checked internal preview for a blocked case
 
 
 @dataclass(frozen=True)
@@ -137,8 +138,16 @@ class Workflow:
             return Computed(decide=decide, assumptions=_texts(out.get("assumptions", []), "compute.assumptions"))
         if not (isinstance(result, dict) or (result is None and questions)):
             raise FunctionFailed("contract", "compute returned neither a result nor a question")
+        review = out.get("review")
+        if review is not None and (
+            not isinstance(review, dict) or set(review) != {"review"} or not isinstance(review["review"], dict)
+            or not questions or result is not None
+            or self.forms["result"].get("properties", {}).get("review", {}).get("type") != "object"
+        ):
+            raise FunctionFailed("contract", "a review needs a declared form, open questions and no settlement")
         return Computed(
             result=None if questions else result,
+            review=review,
             questions=questions,
             assumptions=_texts(out.get("assumptions", []), "compute.assumptions"),
             waiting_for=() if questions else _waits(out.get("waiting_for", []), input, self.forms["input"]),
@@ -151,8 +160,13 @@ class Workflow:
             raise FunctionFailed("contract", f"no tool {name!r}")
         return self._call(tool["function"], arguments, settings)
 
-    def check(self, input: dict, settings: dict, result: dict, function: str = "check") -> list[str]:
-        out = self._call(function, {"case": input, "result": result}, settings)
+    def check(
+        self, input: dict, settings: dict, result: dict, function: str = "check", *, review: bool = False,
+    ) -> list[str]:
+        arguments = {"case": input, "result": result}
+        if review:
+            arguments["review"] = True
+        out = self._call(function, arguments, settings)
         return list(_texts(out, "check"))
 
     def drafts(self, input: dict, settings: dict, result: dict, function: str = "letters") -> list[Draft]:
