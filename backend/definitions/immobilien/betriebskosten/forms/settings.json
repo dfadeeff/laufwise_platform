@@ -27,6 +27,11 @@
       "type": "integer",
       "title": "Zahlungs- und Erstattungsfrist (Tage)",
       "default": 30
+    },
+    "require_payment_and_allocation_evidence": {
+      "type": "boolean",
+      "title": "Geleistete Vorauszahlungen und abweichende Umlagen belegen",
+      "default": false
     }
   }
 }

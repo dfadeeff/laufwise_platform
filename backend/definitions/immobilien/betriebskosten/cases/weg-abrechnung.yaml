@@ -1,0 +1,65 @@
+# Synthetic case to exercise allocation, WEG reconciliation and CO₂ through the publish gate.
+source: "Synthetischer Rechenfall; Belege und Rechenwege in dieser Datei"
+input:
+  unit: Musterwohnung
+  period_start: "2025-01-01"
+  period_end: "2025-12-31"
+  lease: {key: flaeche}
+  tenancies:
+    - {tenant: Testmieter, start: "2023-01-01", monthly_advance: "15.00", advances_paid: "180.00"}
+  heating: {position_id: U1-01, base_share: "0.30"}
+  positions:
+    - id: U1-01
+      label: Heizung und Warmwasser
+      category: heizung_warmwasser
+      amount: "200.00"
+      source: "Muster-WEG-Abrechnung, S. 2"
+      weg_key: verbrauch
+      co2:
+        landlord_share: "12.00"
+        tenant_share: "8.00"
+        tenant_percent: "40"
+        intensity: "39.7"
+        already_deducted: false
+        source: "Muster-Heizkostenabrechnung, S. 3"
+    - id: U1-02
+      label: Müllabfuhr
+      category: muell
+      amount: "30.00"
+      source: "Muster-WEG-Abrechnung, S. 2"
+      weg_key: personen
+      allocation:
+        key: flaeche
+        total: "200.00"
+        numerator: "50"
+        denominator: "500"
+        source: "Muster-WEG-Abrechnung, S. 2 und Flächenblatt, S. 1"
+        lease_source: "Muster-Mietvertrag, S. 3"
+    - {id: U1-03, label: Erbpacht, category: erbpacht, amount: "20.00", source: "Muster-WEG-Abrechnung, S. 2"}
+  weg:
+    total: "250.00"
+    recoverable: "230.00"
+    owner_only: "20.00"
+    paid: "240.00"
+    balance: "10.00"
+    source: "Muster-WEG-Abrechnung, S. 1–2"
+    recoverable_ids: [U1-01, U1-02]
+    owner_only_ids: [U1-03]
+settings: {sender: Musterverwaltung}
+assessment:
+  lease:
+    kind: reference_to_betrkv
+    basis: {source: "Muster-Mietvertrag", quote: "Der Mieter trägt die Betriebskosten nach § 2 BetrKV."}
+    categories: []
+expect:
+  status: ready
+  result:
+    weg.balance: {value: "10.00", ref: "250,00 − 240,00 laut Muster-WEG-Abrechnung"}
+    "statements.0.lines[position_id=U1-01].share": {value: "188.00", ref: "200,00 − 12,00 Vermieter-CO₂"}
+    "statements.0.lines[position_id=U1-02].share": {value: "20.00", ref: "200,00 × 50 / 500 Wohnfläche"}
+    "statements.0.lines[position_id=U1-03].share": {value: "0.00", ref: "Erbpacht nicht umlagefähig"}
+    statements.0.balance: {value: "28.00", ref: "188,00 + 20,00 − 180,00 geleistete Vorauszahlungen"}
+  letters: [Testmieter]
+counter:
+  - {some_letter_matches: "Wohnfläche.*50 / 500", why: "Rechenweg des Mieters ist nachvollziehbar"}
+  - {no_letter_matches: "10,00 €|240,00 €", why: "Hausgeldzahlungen und WEG-Saldo bleiben im Eigentümerergebnis"}

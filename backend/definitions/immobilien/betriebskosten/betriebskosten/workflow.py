@@ -15,6 +15,7 @@ from decimal import InvalidOperation
 from betriebskosten.calculate import catalogue_from, settle
 from sdk import from_plain, plain
 from betriebskosten.model import (
+    ALLOCATION_LABELS,
     VACANCY,
     Case,
     CaseError,
@@ -69,6 +70,7 @@ def _parse(raw: dict, settings: dict) -> _Parsed:
         sender=(settings.get("sender") or "").strip(),
         sender_address=(settings.get("sender_address") or "").strip(),
         payment_days=int(settings.get("payment_days") or 30),
+        require_payment_and_allocation_evidence=settings.get("require_payment_and_allocation_evidence") is True,
     )
     return _Parsed(case, policy)
 
@@ -111,7 +113,8 @@ def _settlement(result: dict) -> Settlement:
 
 def check_step(raw: dict, settings: dict, rules: dict, result: dict) -> list[str]:
     """The postcondition: re-derives the result's invariants from the input and the rules."""
-    return verify(_parse(raw, settings).case, _settlement(result), catalogue_from(rules))
+    parsed = _parse(raw, settings)
+    return verify(parsed.case, _settlement(result), catalogue_from(rules), parsed.policy)
 
 
 def letters_step(raw: dict, settings: dict, rules: dict, result: dict) -> list[dict]:
@@ -134,6 +137,23 @@ def _enclosure(case: Case, settlement: Settlement, s) -> str:
             f"{line.label.ljust(width)}  {_euro(line.allocable):>14}  {_euro(line.share):>12}  "
             f"{line.key}"
         )
+        if line.allocation is not None and line.allocable > 0:
+            a = line.allocation
+            numerator = format(a.numerator, "f").replace(".", ",")
+            denominator = format(a.denominator, "f").replace(".", ",")
+            rows.append(
+                f"  Umlagefähige Gesamtkosten {_euro(a.total)} · "
+                f"{ALLOCATION_LABELS[a.key]} {numerator} / {denominator}"
+            )
+        if line.co2 is not None and line.allocable > 0:
+            co2 = line.co2
+            intensity = format(co2.intensity, "f").replace(".", ",")
+            tenant_percent = format(co2.tenant_percent.normalize(), "f").replace(".", ",")
+            rows.append(
+                f"  CO₂: Ihr Anteil {_euro(co2.tenant_share)} ({tenant_percent} %) · "
+                f"Einstufung {intensity} kg CO₂/m²/Jahr · "
+                f"Vermieteranteil {_euro(co2.landlord_share)} abgezogen"
+            )
     if s.final:
         kind = "Nachzahlung" if s.balance > 0 else "Guthaben" if s.balance < 0 else "ausgeglichen"
         rows += [

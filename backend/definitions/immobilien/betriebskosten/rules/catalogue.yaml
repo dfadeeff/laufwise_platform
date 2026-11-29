@@ -11,7 +11,7 @@
 #
 # reviewed: false - the citations have not yet been checked by a lawyer. Do not show this
 # catalogue to a customer as legal advice until they have.
-version: 5
+version: 6
 reviewed: false
 
 categories:
@@ -28,6 +28,10 @@ categories:
     allocable: true
     key: heizkostenv
     citation: "§ 2 Nr. 4–6 BetrKV; §§ 7–9b HeizkostenV"
+  aufzug_betrieb:
+    label: Aufzugsbetrieb (ohne Reparaturen)
+    allocable: true
+    citation: "§ 2 Nr. 7 BetrKV"
   muell:
     label: Müllbeseitigung
     allocable: true
@@ -79,6 +83,14 @@ categories:
     label: Zwischenablesung bei Nutzerwechsel
     allocable: false
     citation: "BGH, Urt. v. 14.11.2007 – VIII ZR 19/07"
+  erbpacht:
+    label: Erbbauzins (Erbpacht)
+    allocable: false
+    citation: "§ 2 BetrKV"
+  weg_allgemeine_kosten:
+    label: Allgemeine WEG-Kosten ohne ausgewiesene Betriebskostenart
+    allocable: false
+    citation: "§ 556 Abs. 1 BGB i. V. m. § 2 BetrKV"
   verwaltung:
     label: Verwaltungskosten
     allocable: false

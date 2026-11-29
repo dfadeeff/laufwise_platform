@@ -6,7 +6,7 @@ the platform reads the JSON, not this file.
 from pathlib import Path
 
 from betriebskosten.host import load_catalogue
-from betriebskosten.model import Case, Policy, Settlement
+from betriebskosten.model import ALLOCATION_LABELS, Case, Policy, Settlement
 
 CATALOGUE = load_catalogue(Path(__file__).parents[1] / "rules" / "catalogue.yaml")
 
@@ -30,6 +30,21 @@ LABELS = {
     "Position.source": "Fundstelle",
     "Position.weg_key": "Verteilung durch die WEG",
     "Position.excluded": "Darin enthaltene Abzüge",
+    "Position.review": "Offene Prüfung (was fehlt und von wem)",
+    "Position.co2": "CO₂-Aufteilung der Einzelabrechnung",
+    "CO2Share.landlord_share": "CO₂-Anteil des Vermieters (€)",
+    "CO2Share.tenant_share": "CO₂-Anteil des Mieters (€)",
+    "CO2Share.tenant_percent": "CO₂-Anteil des Mieters (%)",
+    "CO2Share.intensity": "CO₂-Ausstoß (kg/m²/Jahr)",
+    "CO2Share.already_deducted": "Vermieteranteil bereits im Eingabebetrag abgezogen",
+    "CO2Share.source": "Fundstelle der CO₂-Aufteilung",
+    "Position.allocation": "Neuberechnung nach dem maßgeblichen Umlageschlüssel",
+    "Allocation.key": "Maßstab",
+    "Allocation.total": "Umlagefähige Gesamtkosten des Verteilkreises (€)",
+    "Allocation.numerator": "Umlagemenge der Wohnung",
+    "Allocation.denominator": "Gesamte Umlagemenge des Verteilkreises",
+    "Allocation.source": "Fundstelle für Gesamtkosten und Umlagemengen",
+    "Allocation.lease_source": "Fundstelle für den maßgeblichen Umlageschlüssel",
     "Exclusion.amount": "Betrag (€)",
     "Exclusion.category": "Kostenart",
     "Exclusion.source": "Fundstelle",
@@ -52,6 +67,16 @@ LABELS = {
     "RentIncrease.area_sqm": "Wohnfläche (m²)",
     "RentIncrease.local_rent_per_sqm": "Ortsübliche Vergleichsmiete laut Mietspiegel (€/m²); nicht in den Unterlagen: leer",
     "Case.statement_from": "Hausgeldabrechnung: Beginn des Zeitraums, den sie selbst nennt",
+    "Case.weg": "Hausgeldabrechnung des Eigentümers",
+    "Settlement.weg": "Hausgeldabrechnung des Eigentümers",
+    "WegAccounting.total": "Gesamtkosten der Wohnung laut WEG (€)",
+    "WegAccounting.recoverable": "Als umlagefähig bezeichnet laut WEG (€)",
+    "WegAccounting.owner_only": "Als nicht umlagefähig bezeichnet laut WEG (€)",
+    "WegAccounting.paid": "Bezahltes Hausgeld (€)",
+    "WegAccounting.balance": "Saldo Hausgeldabrechnung (€)",
+    "WegAccounting.source": "Fundstelle der Hausgeldabrechnung",
+    "WegAccounting.recoverable_ids": "Positionsnummern laut WEG umlagefähig",
+    "WegAccounting.owner_only_ids": "Positionsnummern laut WEG nicht umlagefähig",
     "Case.statement_to": "Hausgeldabrechnung: Ende des Zeitraums, den sie selbst nennt",
     "RentIncrease.delivered": "Zugang des Erhöhungsverlangens",
     "RentIncrease.rents": "Mietentwicklung (Nettokaltmiete)",
@@ -64,6 +89,7 @@ LABELS = {
     "Policy.sender": "Absender der Anschreiben",
     "Policy.sender_address": "Anschrift des Absenders (eine Zeile)",
     "Policy.payment_days": "Zahlungs- und Erstattungsfrist (Tage)",
+    "Policy.require_payment_and_allocation_evidence": "Geleistete Vorauszahlungen und abweichende Umlagen belegen",
     # result
     "Settlement.statements": "Abrechnungen",
     "Settlement.protocol": "Prüfprotokoll",
@@ -135,6 +161,9 @@ LABELS = {
     "Line.allocable": "umlagefähig (€)",
     "Line.share": "Anteil (€)",
     "Line.key": "Maßstab",
+    "Line.allocation": "Belege zur Umlage",
+    "Line.co2": "CO₂-Aufteilung",
+    "Line.source": "Fundstelle",
     "Finding.position_id": "Nr.",
     "Finding.label": "Position",
     "Finding.treatment": "Behandlung",
@@ -156,8 +185,11 @@ CHOICES = {
         ("flaeche", "nach Wohnfläche"),
         ("verbrauch", "nach Verbrauch"),
         ("direkt", "nur dieser Einheit berechnet"),
+        ("personen", "nach Personentagen"),
+        ("wohneinheiten", "nach Wohneinheiten"),
     ),
     "Lease.key": (("flaeche", "Wohnfläche"), ("mea", "Miteigentumsanteile")),
+    "Allocation.key": tuple(ALLOCATION_LABELS.items()),
     "RentStep.basis": (
         ("vertrag", "Mietvertrag"),
         ("558", "Erhöhung nach § 558 BGB"),

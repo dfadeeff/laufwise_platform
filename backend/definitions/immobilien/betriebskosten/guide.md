@@ -2,9 +2,17 @@ The documents are those of one Betriebskostenabrechnung for one rented flat: the
 association's Hausgeldabrechnung for the flat (Unterlage 1), and usually a Grundsteuerbescheid, a
 heating bill from the Messdienst and an extract of the lease.
 
+Match the governing lease to the unit, tenancy dates and occupant evidence. Treat earlier leases
+for other occupants separately. Leave unclear tenancy facts open for review. Verify handwritten
+changes against their page and distinguish the agreement from evidence of actual payments.
+
 - statement_from, statement_to: the period the Hausgeldabrechnung itself names in its heading or
   text ("für 2024" = 2024-01-01 to 2024-12-31), even when it differs from the period to settle;
   null when it names none. Never copy the settlement period into it.
+- weg: when the individual WEG statement provides the owner's totals, record the total, its labelled
+  recoverable and nonrecoverable subtotals, paid Hausgeld, printed balance and source page. Reference
+  each WEG row by its position id in the corresponding subtotal. Separate invoices, such as a
+  Grundsteuerbescheid, are outside these groups. The WEG labels describe the owner accounting.
 - rent_increase.local_rent_per_sqm: only the figure a document states; empty when none does.
 - positions: one per cost row of the Hausgeldabrechnung, in its order; never the total row. Add a
   position for every cost billed to the flat in a separate document (e.g. the Grundsteuer), with
@@ -16,12 +24,30 @@ heating bill from the Messdienst and an extract of the lease.
   78,00 € für Kleinreparaturen"), record that amount with its category; the row's amount stays
   the full amount.
 - weg_key: only when the document says how the association split that row ("Umlage nach
-  Fläche" = flaeche, a Messdienst bill or consumption = verbrauch); otherwise null.
+  Fläche" = flaeche, a Messdienst bill or consumption = verbrauch); otherwise null. Personentage = personen; Wohneinheiten = wohneinheiten.
+- allocation: when the applicable key and all inputs for the same cost pool are documented,
+  record the eligible building total, unit numerator, pool denominator, key, and document/page
+  references for the figures and the basis of the key. Keep the original WEG share in amount.
+  Use personen for person-days and wohneinheiten for unit counts. Never substitute the heating
+  floor-area total or another position's person-days for an undocumented cost pool. Leave
+  allocation empty when any required evidence is missing. Use the Messdienst for heating.
+- review: a material unanswered question about a position, including what evidence is needed and
+  from whom. Use it for mixed lift-service or insurance costs if the eligible amount cannot be
+  confirmed and for a missing allocation basis that affects the charge. Only documented lift
+  operating costs belong in aufzug_betrieb. Classify unitemized general WEG costs and Erbbauzins
+  separately from recoverable operating costs.
+- co2: from the unit's heating statement only. Record the landlord and tenant amounts, tenant
+  percentage, building intensity (kg CO₂/m²/year), deduction status for the amount in the input
+  and the source page. Do not also record this as an exclusion. If the deduction status or tenant
+  share is unclear, leave co2 empty and use review. When the same heating row also has other
+  deductions, obtain a reconciled heating breakdown before calculating. Do not infer CO₂ data from
+  a WEG subtotal.
 - tenancies: every tenant who rented the flat during the period. start and end exactly as the
   documents state them, even when they lie outside the period (a Mietbeginn in 2021 stays
   2021-03-01); null when a document does not state one (a tenancy that continues has no end).
   The billing period is never a tenancy date. monthly_advance as stated. advances_paid only when
-  the documents state what was actually paid; otherwise null. A vacant month is not a tenancy.
+  the documents or a reviewed ledger state what was actually paid; otherwise null. Reconciled
+  WEG cases require credited payments and evidence for any per-position change from the WEG key. A vacant month is not a tenancy.
 - lease.key: "flaeche" when the lease splits by Wohnfläche, "mea" by Miteigentumsanteile.
   named_other_costs: only costs the lease names explicitly; a general reference to § 2 BetrKV
   names none.

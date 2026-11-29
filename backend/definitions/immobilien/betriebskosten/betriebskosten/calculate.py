@@ -226,7 +226,19 @@ def _allocable(
         protocol.append(Finding(p.id, p.label, NOT_PASSED_ON, p.amount, reason, citation))
         return Decimal("0.00")
 
+    if p.allocation is not None:
+        a = p.allocation
+        cents = Fraction(_cents(a.total)) * Fraction(a.numerator) / Fraction(a.denominator)
+        return _euros(math.floor(cents + Fraction(1, 2)))
+
     held_back = Decimal("0.00")
+    co2 = p.co2
+    if co2 is not None and not co2.already_deducted and co2.landlord_share:
+        held_back = co2.landlord_share
+        protocol.append(
+            Finding(p.id, p.label, PARTLY_PASSED_ON, held_back,
+                    f"CO₂-Kostenanteil des Vermieters ({co2.source})", "§ 7 CO₂KostAufG")
+        )
     for part in p.excluded:
         part_category = catalogue.categories.get(part.category)
         if part_category is None or part_category.allocable is not False:
@@ -365,12 +377,28 @@ def settle(case: Case, catalogue: Catalogue, policy: Policy = Policy()) -> Settl
     allocable: dict[str, Decimal] = {}
     other_key: list[str] = []
     for p in case.positions:
+        if p.review:
+            questions.append(f"„{p.label}“: {p.review}")
+            continue
+        if p.co2 is not None and (len(parties) != 1 or parties[0].name == VACANCY):
+            questions.append(f"„{p.label}“: CO₂-Anteile bei Nutzerwechsel je Partei bestätigen.")
+            continue
         amount = _allocable(p, case, catalogue, protocol, questions)
         if amount is None:
             continue
         allocable[p.id] = amount
         is_heating = case.heating is not None and p.id == case.heating.position_id
-        if amount and not is_heating and p.weg_key not in (case.lease.key, "direkt"):
+        if p.allocation is not None:
+            category = catalogue.categories[p.category]
+            if is_heating or category.split == "heizkostenv":
+                questions.append(f"„{p.label}“: für Heizkosten die Einzelabrechnung des Messdienstes verwenden.")
+            elif p.allocation.key == "personen" and (
+                len(parties) != 1 or parties[0].name == VACANCY
+            ):
+                questions.append(
+                    f"„{p.label}“: bei Personentagen und Nutzerwechsel die Belegung je Partei klären."
+                )
+        elif amount and not is_heating and p.weg_key not in (case.lease.key, "direkt"):
             other_key.append(p.label)
 
     stated = (case.statement_from, case.statement_to)
@@ -391,7 +419,12 @@ def settle(case: Case, catalogue: Catalogue, policy: Policy = Policy()) -> Settl
             questions.append(f"Für „{p.label}“ fehlt die Einzelabrechnung des Messdienstes.")
 
     if other_key:
-        if policy.basis == "unit_share":
+        if case.weg is not None or policy.require_payment_and_allocation_evidence:
+            questions.append(
+                "Den maßgeblichen Umlageschlüssel, Gesamtkosten und Umlagemengen belegen für: "
+                + ", ".join(other_key) + "."
+            )
+        elif policy.basis == "unit_share":
             assumptions.append(
                 "Die WEG hat diese Kosten nicht nach dem im Mietvertrag vereinbarten Maßstab "
                 "verteilt oder den Maßstab nicht angegeben: "
@@ -415,6 +448,9 @@ def settle(case: Case, catalogue: Catalogue, policy: Policy = Policy()) -> Settl
             continue  # already asked about
         if t.advances_paid is not None:
             advances[t.tenant] = t.advances_paid
+            continue
+        if case.weg is not None or policy.require_payment_and_allocation_evidence:
+            questions.append(f"{t.tenant}: bitte die tatsächlich geleisteten Vorauszahlungen angeben.")
             continue
         months = _whole_months(*span)
         if months is None:
@@ -488,7 +524,10 @@ def settle(case: Case, catalogue: Catalogue, policy: Policy = Policy()) -> Settl
     statements = []
     for i, party in enumerate(parties):
         lines = tuple(
-            Line(p.id, p.label, p.amount, allocable[p.id], _euros(shares[p.id][i]), keys[p.id][i])
+            Line(
+                p.id, p.label, p.amount, allocable[p.id], _euros(shares[p.id][i]), keys[p.id][i],
+                allocation=p.allocation, co2=p.co2, source=p.source,
+            )
             for p in case.positions
         )
         total = sum((line.share for line in lines), Decimal("0.00"))
@@ -519,6 +558,7 @@ def settle(case: Case, catalogue: Catalogue, policy: Policy = Policy()) -> Settl
         rent_increase=rent,
         letter_strategy=SEPARATE if rent else "",
         late=late_result,
+        weg=case.weg,
     )
 
 

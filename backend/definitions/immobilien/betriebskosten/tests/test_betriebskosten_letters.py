@@ -77,7 +77,8 @@ def test_every_amount_in_the_letters_is_in_the_result() -> None:
 
 def test_a_new_agent_starts_with_the_settings_defaults() -> None:
     settings = empty(_workflow().schemas()["settings"])
-    assert settings == {"basis": None, "sender": "", "sender_address": "", "payment_days": 30}
+    assert settings == {"basis": None, "sender": "", "sender_address": "", "payment_days": 30,
+                        "require_payment_and_allocation_evidence": False}
 
 
 def test_an_agent_from_before_the_letter_settings_still_computes() -> None:
