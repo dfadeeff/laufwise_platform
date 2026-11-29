@@ -47,12 +47,13 @@ changes against their page and distinguish the agreement from evidence of actual
   confirmed and for a missing allocation basis that affects the charge. Only documented lift
   operating costs belong in aufzug_betrieb. Classify unitemized general WEG costs and Erbbauzins
   separately from recoverable operating costs.
-- co2: from the unit's heating statement only. Record the landlord and tenant amounts, tenant
-  percentage as points (40 % is 40), building intensity (kg CO₂/m²/year), deduction status for the amount in the input
-  and the source page. Do not also record this as an exclusion. If the deduction status or tenant
-  share is unclear, leave co2 empty and use review. When the same heating row also has other
-  deductions, obtain a reconciled heating breakdown before calculating. Do not infer CO₂ data from
-  a WEG subtotal.
+- co2: use the unit's heating statement when it identifies CO₂ charges. Record the landlord and
+  tenant amounts, tenant percentage as points (40 % is 40), building intensity (kg CO₂/m²/year),
+  deduction status for the input amount, and the source page. Do not also record this as an
+  exclusion. Ask for review when the source indicates CO₂ charges or a relevant fuel and leaves
+  their treatment unresolved. If a documented unit heating charge has no indication of CO₂
+  charges or fuel type in the supplied material, leave co2 null and do not infer a CO₂ problem.
+  When the same heating row also has other deductions, obtain a reconciled heating breakdown.
 - tenancies: every tenant who rented the flat during the period. start and end exactly as the
   documents state them, even when they lie outside the period (a Mietbeginn in 2021 stays
   2021-03-01); null when a document does not state one (a tenancy that continues has no end).
