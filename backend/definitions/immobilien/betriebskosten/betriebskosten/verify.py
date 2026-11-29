@@ -24,16 +24,28 @@ from betriebskosten.calculate import (
     PARTLY_PASSED_ON,
     Catalogue,
 )
-from betriebskosten.model import VACANCY, Case, Position, Settlement
+from betriebskosten.model import VACANCY, Case, Policy, Position, Settlement
 
 
-def verify(case: Case, settlement: Settlement, catalogue: Catalogue) -> list[str]:
+def verify(
+    case: Case, settlement: Settlement, catalogue: Catalogue, policy: Policy = Policy()
+) -> list[str]:
     if not settlement.ready:
         return ["the settlement has open questions"]
 
     problems: list[str] = []
+    if case.review_questions:
+        problems.append("the case still has unresolved evidence questions")
+    if settlement.weg != case.weg:
+        problems.append("owner accounting differs from the reconciled WEG statement")
     positions = {p.id: p for p in case.positions}
-    problems += _independent(case, settlement, catalogue)
+    if any(p.review for p in positions.values()):
+        problems.append("a position still needs review")
+    if any(p.co2 is not None for p in positions.values()) and (
+        len(settlement.statements) != 1 or settlement.statements[0].party == VACANCY
+    ):
+        problems.append("CO₂ shares need confirmation for multiple users or vacancy")
+    problems += _independent(case, settlement, catalogue, policy)
     problems += _rent(case, settlement)
     problems += _late(case, settlement)
 
@@ -45,6 +57,12 @@ def verify(case: Case, settlement: Settlement, catalogue: Catalogue) -> list[str
             source = positions.get(line.position_id)
             if source is None or line.amount != source.amount:
                 problems.append(f"{statement.party}: {line.label} is not the documented amount")
+            if source is not None and line.source != source.source:
+                problems.append(f"{statement.party}: {line.label} source differs from the evidence")
+            if source is not None and line.allocation != source.allocation:
+                problems.append(f"{statement.party}: {line.label} allocation differs from the evidence")
+            if source is not None and line.co2 != source.co2:
+                problems.append(f"{statement.party}: {line.label} CO₂ allocation differs from the evidence")
         total = sum((line.share for line in statement.lines), Decimal("0.00"))
         if statement.total != total:
             problems.append(f"{statement.party}: total is not the sum of its lines")
@@ -73,9 +91,10 @@ def verify(case: Case, settlement: Settlement, catalogue: Catalogue) -> list[str
             ),
             Decimal("0.00"),
         )
-        if amount + held_back != position.amount:
+        if position.allocation is None and amount + held_back != position.amount:
             problems.append(f"{position.label}: allocable plus held back is not the amount")
-        if not Decimal("0.00") <= amount <= position.amount:
+        ceiling = position.allocation.total if position.allocation is not None else position.amount
+        if not Decimal("0.00") <= amount <= ceiling:
             problems.append(f"{position.label}: allocable amount outside 0 and the amount")
         if any(e.amount <= 0 for e in position.excluded):
             problems.append(f"{position.label}: a deduction is not a positive amount")
@@ -91,6 +110,8 @@ def verify(case: Case, settlement: Settlement, catalogue: Catalogue) -> list[str
         tenancy = paid.get(statement.party)
         if tenancy is None:
             continue
+        if (case.weg is not None or policy.require_payment_and_allocation_evidence) and tenancy.advances_paid is None:
+            problems.append(f"{statement.party}: actual advances are required")
         if tenancy.advances_paid is not None and statement.advances != tenancy.advances_paid:
             problems.append(f"{statement.party}: advances differ from the documented payments")
     return problems
@@ -121,7 +142,7 @@ def _open_items(case: Case, settlement: Settlement) -> list[str]:
 # --- re-derived from the case and the catalogue, never from the calculator (red flag C7) ---
 
 
-def _independent(case: Case, settlement: Settlement, catalogue: Catalogue) -> list[str]:
+def _independent(case: Case, settlement: Settlement, catalogue: Catalogue, policy: Policy) -> list[str]:
     problems: list[str] = []
     statements = sorted(settlement.statements, key=lambda s: s.start)
 
@@ -149,6 +170,20 @@ def _independent(case: Case, settlement: Settlement, catalogue: Catalogue) -> li
     for p in case.positions:
         expected = _allocable(p, case, catalogue)
         lines = [(st, line) for st in statements for line in st.lines if line.position_id == p.id]
+        if (
+            (case.weg is not None or policy.require_payment_and_allocation_evidence)
+            and expected and p.id != heating_id
+            and p.allocation is None and p.weg_key not in (case.lease.key, "direkt")
+        ):
+            problems.append(f"{p.label}: the rental allocation is missing")
+        if p.allocation is not None:
+            category = catalogue.categories.get(p.category or "")
+            if p.id == heating_id or (category and category.split == "heizkostenv"):
+                problems.append(f"{p.label}: heating must use the unit's metering statement")
+            if p.allocation.key == "personen" and (
+                len(statements) != 1 or statements[0].party == VACANCY
+            ):
+                problems.append(f"{p.label}: person-days need confirmation for multiple users or vacancy")
         if any(line.allocable != expected for _, line in lines):
             problems.append(f"{p.label}: allocable amount is not what the catalogue allows ({expected})")
         if any(line.share < 0 for _, line in lines):
@@ -270,7 +305,15 @@ def _allocable(p: Position, case: Case, catalogue: Catalogue) -> Decimal:
         allocable = case.period_start <= category.allocable_until
     if not allocable:
         return Decimal("0.00")
-    return p.amount - sum((e.amount for e in p.excluded), Decimal("0.00"))
+    if p.allocation is not None:
+        a = p.allocation
+        exact = Fraction(a.total) * Fraction(a.numerator) * 100 / Fraction(a.denominator)
+        cents, remainder = divmod(exact.numerator, exact.denominator)
+        return (Decimal(cents + (2 * remainder >= exact.denominator)) / 100).quantize(Decimal("0.01"))
+    amount = p.amount - sum((e.amount for e in p.excluded), Decimal("0.00"))
+    if p.co2 is not None and not p.co2.already_deducted:
+        amount -= p.co2.landlord_share
+    return amount
 
 
 def _time(statements) -> dict[int, int]:

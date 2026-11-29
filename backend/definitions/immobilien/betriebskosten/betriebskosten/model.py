@@ -27,6 +27,34 @@ class Exclusion:
     source: str
 
 
+ALLOCATION_LABELS = {
+    "flaeche": "Wohnfläche (m²)",
+    "mea": "Miteigentumsanteile",
+    "personen": "Personentage",
+    "wohneinheiten": "Wohneinheiten",
+}
+
+
+@dataclass(frozen=True)
+class Allocation:
+    key: str
+    total: Decimal  # total recoverable cost of the applicable building cost pool
+    numerator: Decimal  # unit weight within that pool
+    denominator: Decimal  # total weight of that same pool
+    source: str  # fundstelle for the total and weights
+    lease_source: str  # fundstelle for the applicable key
+
+
+@dataclass(frozen=True)
+class CO2Share:
+    landlord_share: Decimal
+    tenant_share: Decimal
+    tenant_percent: Decimal
+    intensity: Decimal  # kg CO₂ per square metre and year
+    already_deducted: bool
+    source: str
+
+
 @dataclass(frozen=True)
 class Position:
     id: str
@@ -38,6 +66,9 @@ class Position:
     # or "direkt" (billed to this unit alone). None when the document does not say.
     weg_key: str | None = None
     excluded: tuple[Exclusion, ...] = ()
+    allocation: Allocation | None = None
+    co2: CO2Share | None = None
+    review: str | None = None
 
 
 @dataclass(frozen=True)
@@ -136,6 +167,18 @@ class LateAssessment:
 
 
 @dataclass(frozen=True)
+class WegAccounting:
+    total: Decimal
+    recoverable: Decimal  # labelled recoverable by the WEG
+    owner_only: Decimal
+    paid: Decimal
+    balance: Decimal
+    source: str
+    recoverable_ids: tuple[str, ...]
+    owner_only_ids: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class Case:
     unit: str
     period_start: date
@@ -151,6 +194,8 @@ class Case:
     # than the period settled is a question, never settled as if it were this one.
     statement_from: date | None = None
     statement_to: date | None = None
+    weg: WegAccounting | None = None
+    review_questions: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -167,6 +212,7 @@ class Policy:
     sender: str = ""
     sender_address: str = ""  # one line on the letterhead, e.g. "Musterstraße 1, 90402 Nürnberg"
     payment_days: int = 30
+    require_payment_and_allocation_evidence: bool = False
 
 
 @dataclass(frozen=True)
@@ -179,6 +225,9 @@ class Line:
     key: str  # how `share` was reached, in words
     # Billed after the deadline: the part of `share` still claimable; None when billed in time.
     claimable: Decimal | None = None
+    allocation: Allocation | None = None
+    co2: CO2Share | None = None
+    source: str = ""
 
 
 @dataclass(frozen=True)
@@ -295,6 +344,35 @@ class LateResult:
 
 
 @dataclass(frozen=True)
+class ReviewPosition:
+    position_id: str
+    label: str
+    category: str | None
+    source: str
+    owner_amount: Decimal
+    weg_key: str | None
+    allocation: Allocation | None
+    co2: CO2Share | None
+    net_heating_cost: Decimal | None
+    review: str | None
+
+
+@dataclass(frozen=True)
+class ReviewAdvance:
+    tenant: str
+    monthly: Decimal
+    paid: Decimal | None
+
+
+@dataclass(frozen=True)
+class Review:
+    weg: WegAccounting
+    deadline: date
+    positions: tuple[ReviewPosition, ...]
+    advances: tuple[ReviewAdvance, ...]
+
+
+@dataclass(frozen=True)
 class Settlement:
     statements: tuple[Statement, ...]  # one per tenant, then the vacancy share if there is one
     protocol: tuple[Finding, ...]
@@ -308,6 +386,8 @@ class Settlement:
     rent_increase: RentIncreaseResult | None = None
     letter_strategy: str = ""  # whether the settlement and the rent increase go in one letter, and why
     late: LateResult | None = None
+    weg: WegAccounting | None = None
+    review: Review | None = None
 
     @property
     def ready(self) -> bool:
@@ -368,12 +448,54 @@ def _problems(case: Case) -> list[str]:
     problems: list[str] = []
     if case.period_start > case.period_end:
         problems.append("Der Abrechnungszeitraum endet vor seinem Beginn.")
+    if len({p.id for p in case.positions}) != len(case.positions):
+        problems.append("Jede Kostenposition braucht eine eindeutige Nummer.")
+    co2_rows = [p for p in case.positions if p.co2 is not None]
+    if len(co2_rows) > 1:
+        problems.append("Die CO₂-Aufteilung nur einmal für die Einzelabrechnung erfassen.")
     for p in case.positions:
+        if p.co2 is not None:
+            co2 = p.co2
+            if p.category != "heizung_warmwasser" or p.allocation is not None:
+                problems.append(f"„{p.label}“: CO₂-Aufteilung gehört zur Heizkostenabrechnung der Wohnung.")
+            total_co2 = co2.tenant_share + co2.landlord_share
+            included = co2.tenant_share if co2.already_deducted else total_co2
+            percentage_amount = total_co2 * co2.tenant_percent / 100
+            if abs(co2.tenant_share - percentage_amount) > Decimal("0.01"):
+                problems.append(f"„{p.label}“: CO₂-Mieteranteil und Prozentsatz stimmen nicht überein.")
+            if p.excluded:
+                problems.append(
+                    f"„{p.label}“: CO₂-Abzug und weitere Abzüge getrennt anhand der Heizkostenbelege klären."
+                )
+            if (
+                not isinstance(co2.source, str) or not co2.source.strip()
+                or min(co2.landlord_share, co2.tenant_share, co2.intensity) < 0
+                or not 0 <= co2.tenant_percent <= 100
+                or included > p.amount
+            ):
+                problems.append(f"„{p.label}“: CO₂-Aufteilung, Heizkostenbetrag und Fundstelle prüfen.")
+        a = p.allocation
+        if a is not None:
+            if a.key not in ALLOCATION_LABELS:
+                problems.append(f"„{p.label}“: unbekannter Umlageschlüssel.")
+            if not Decimal(0) <= a.numerator <= a.denominator or a.denominator <= 0:
+                problems.append(f"„{p.label}“: die Umlagemenge muss zwischen 0 und der positiven Gesamtmenge liegen.")
+            if a.total < 0 or not all(
+                isinstance(source, str) and source.strip() for source in (a.source, a.lease_source)
+            ):
+                problems.append(f"„{p.label}“: Umlagekosten und Fundstellen für Maßstab und Schlüssel angeben.")
+            if p.excluded:
+                problems.append(
+                    f"„{p.label}“: bei einer Neuberechnung die Abzüge auf Gebäudeebene klären "
+                    "und den umlagefähigen Gesamtbetrag mit Fundstelle angeben."
+                )
         if p.amount < 0:
             problems.append(f"„{p.label}“: der Betrag darf nicht negativ sein.")
         for e in p.excluded:
             if e.amount <= 0:
                 problems.append(f"„{p.label}“: ein Abzug muss ein positiver Betrag sein.")
+    if case.weg is not None:
+        problems += _weg_problems(case.weg, case.positions)
     names = [t.tenant.strip() for t in case.tenancies]
     for name in sorted({n for n in names if names.count(n) > 1}):
         problems.append(
@@ -478,7 +600,89 @@ def _rent_increase(raw: dict[str, Any]) -> RentIncrease | None:
     )
 
 
+def _allocation(raw: dict[str, Any] | None) -> Allocation | None:
+    if raw is None:
+        return None
+    return Allocation(
+        key=raw["key"],
+        total=_money(raw["total"]),
+        numerator=_number(raw["numerator"]),
+        denominator=_number(raw["denominator"]),
+        source=raw["source"],
+        lease_source=raw["lease_source"],
+    )
+
+
+def _co2(raw: dict[str, Any] | None) -> CO2Share | None:
+    if raw is None:
+        return None
+    already_deducted = raw.get("already_deducted")
+    if not isinstance(already_deducted, bool):
+        raise CaseError(["Bitte belegen, ob der CO₂-Vermieteranteil bereits abgezogen wurde."])
+    landlord_share = _money(raw["landlord_share"])
+    tenant_share = _money(raw["tenant_share"])
+    percentage = _number(raw["tenant_percent"])
+    total = landlord_share + tenant_share
+    cent = Decimal("0.01")
+    # Accept the reader's fraction notation only when the separately documented shares identify it.
+    if (
+        0 < percentage <= 1
+        and abs(tenant_share - total * percentage / 100) > cent
+        and abs(tenant_share - total * percentage) <= cent
+    ):
+        percentage = (percentage * 100).quantize(cent)
+    return CO2Share(
+        landlord_share=landlord_share,
+        tenant_share=tenant_share,
+        tenant_percent=percentage,
+        intensity=_number(raw["intensity"]),
+        already_deducted=already_deducted,
+        source=raw["source"],
+    )
+
+
+def _weg_problems(weg: WegAccounting, positions: tuple[Position, ...]) -> list[str]:
+    problems = []
+    if not isinstance(weg.source, str) or not weg.source.strip() or weg.paid < 0:
+        problems.append("Für die Hausgeldabrechnung bitte Zahlung und Fundstelle prüfen.")
+    if weg.recoverable + weg.owner_only != weg.total or weg.total - weg.paid != weg.balance:
+        problems.append("Summen und Saldo der Hausgeldabrechnung stimmen nicht überein.")
+    by_id = {position.id: position.amount for position in positions}
+    ids = (*weg.recoverable_ids, *weg.owner_only_ids)
+    if not ids or len(ids) != len(set(ids)) or not set(ids) <= by_id.keys():
+        problems.append("Die Positionen der Hausgeldabrechnung müssen eindeutig zugeordnet sein.")
+    elif (
+        sum(by_id[pid] for pid in weg.recoverable_ids) != weg.recoverable
+        or sum(by_id[pid] for pid in weg.owner_only_ids) != weg.owner_only
+    ):
+        problems.append("Die Positionen der Hausgeldabrechnung ergeben nicht die angegebenen Zwischensummen.")
+    return problems
+
+
+def _weg(raw: dict[str, Any] | None) -> WegAccounting | None:
+    if raw is None:
+        return None
+    # A cost table can print a total without settling the owner's paid Hausgeld.
+    if all(raw.get(key) in (None, "") for key in ("recoverable", "owner_only", "paid", "balance")):
+        return None
+    if any(raw.get(key) in (None, "") for key in ("total", "recoverable", "owner_only", "paid", "balance")):
+        raise CaseError(["Für die Hausgeldabrechnung fehlen Gesamtkosten, Zwischensummen, Zahlungen oder Saldo."])
+    return WegAccounting(
+        total=_money(raw["total"]),
+        recoverable=_money(raw["recoverable"]),
+        owner_only=_money(raw["owner_only"]),
+        paid=_money(raw["paid"]),
+        balance=_money(raw["balance"]),
+        source=raw["source"],
+        recoverable_ids=tuple(raw["recoverable_ids"]),
+        owner_only_ids=tuple(raw["owner_only_ids"]),
+    )
+
+
 def _build(raw: dict[str, Any]) -> Case:
+    questions = raw.get("review_questions", ())
+    if not isinstance(questions, (list, tuple)) or not all(isinstance(q, str) for q in questions):
+        raise CaseError(["Offene Nachweise müssen als Liste von Fragen angegeben werden."])
     heating = raw.get("heating")
     if heating and heating.get("base_share") in (None, "") and not heating.get("readings"):
         heating = None  # the bill is named, not how it splits: nothing to split it by (NK-04)
@@ -488,6 +692,8 @@ def _build(raw: dict[str, Any]) -> Case:
         period_end=_day(raw["period_end"]),
         statement_from=_maybe_day(raw.get("statement_from")),
         statement_to=_maybe_day(raw.get("statement_to")),
+        weg=_weg(raw.get("weg")),
+        review_questions=tuple(question.strip() for question in questions if question.strip()),
         positions=tuple(
             Position(
                 id=p["id"],
@@ -496,6 +702,9 @@ def _build(raw: dict[str, Any]) -> Case:
                 category=p.get("category"),
                 source=p["source"],
                 weg_key=p.get("weg_key"),
+                allocation=_allocation(p.get("allocation")),
+                co2=_co2(p.get("co2")),
+                review=(p.get("review") or "").strip() or None,
                 excluded=tuple(
                     Exclusion(_money(e["amount"]), e["category"], e["source"])
                     for e in p.get("excluded", ())
@@ -510,7 +719,7 @@ def _build(raw: dict[str, Any]) -> Case:
                 end=_maybe_day(t.get("end")),
                 monthly_advance=_money(t["monthly_advance"]),
                 advances_paid=(
-                    _money(t["advances_paid"]) if t.get("advances_paid") is not None else None
+                    _money(t["advances_paid"]) if t.get("advances_paid") not in (None, "") else None
                 ),
             )
             for t in raw["tenancies"]
@@ -526,7 +735,7 @@ def _build(raw: dict[str, Any]) -> Case:
                 ),
                 hot_water_share=(
                     _number(heating["hot_water_share"])
-                    if heating.get("hot_water_share") is not None
+                    if heating.get("hot_water_share") not in (None, "")
                     else None
                 ),
             )

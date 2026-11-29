@@ -49,6 +49,10 @@
                 "label": "Heizung und Warmwasser"
               },
               {
+                "value": "aufzug_betrieb",
+                "label": "Aufzugsbetrieb (ohne Reparaturen)"
+              },
+              {
                 "value": "muell",
                 "label": "Müllbeseitigung"
               },
@@ -95,6 +99,14 @@
               {
                 "value": "nutzerwechselgebuehr",
                 "label": "Zwischenablesung bei Nutzerwechsel"
+              },
+              {
+                "value": "erbpacht",
+                "label": "Erbbauzins (Erbpacht)"
+              },
+              {
+                "value": "weg_allgemeine_kosten",
+                "label": "Allgemeine WEG-Kosten ohne ausgewiesene Betriebskostenart"
               },
               {
                 "value": "verwaltung",
@@ -158,6 +170,14 @@
               {
                 "value": "direkt",
                 "label": "nur dieser Einheit berechnet"
+              },
+              {
+                "value": "personen",
+                "label": "nach Personentagen"
+              },
+              {
+                "value": "wohneinheiten",
+                "label": "nach Wohneinheiten"
               }
             ],
             "nullable": true,
@@ -188,6 +208,10 @@
                     {
                       "value": "heizung_warmwasser",
                       "label": "Heizung und Warmwasser"
+                    },
+                    {
+                      "value": "aufzug_betrieb",
+                      "label": "Aufzugsbetrieb (ohne Reparaturen)"
                     },
                     {
                       "value": "muell",
@@ -238,6 +262,14 @@
                       "label": "Zwischenablesung bei Nutzerwechsel"
                     },
                     {
+                      "value": "erbpacht",
+                      "label": "Erbbauzins (Erbpacht)"
+                    },
+                    {
+                      "value": "weg_allgemeine_kosten",
+                      "label": "Allgemeine WEG-Kosten ohne ausgewiesene Betriebskostenart"
+                    },
+                    {
                       "value": "verwaltung",
                       "label": "Verwaltungskosten"
                     },
@@ -283,6 +315,101 @@
               }
             },
             "title": "Darin enthaltene Abzüge"
+          },
+          "allocation": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "enum": [
+                  {
+                    "value": "flaeche",
+                    "label": "Wohnfläche (m²)"
+                  },
+                  {
+                    "value": "mea",
+                    "label": "Miteigentumsanteile"
+                  },
+                  {
+                    "value": "personen",
+                    "label": "Personentage"
+                  },
+                  {
+                    "value": "wohneinheiten",
+                    "label": "Wohneinheiten"
+                  }
+                ],
+                "title": "Maßstab"
+              },
+              "total": {
+                "type": "string",
+                "format": "decimal",
+                "title": "Umlagefähige Gesamtkosten des Verteilkreises (€)"
+              },
+              "numerator": {
+                "type": "string",
+                "format": "decimal",
+                "title": "Umlagemenge der Wohnung"
+              },
+              "denominator": {
+                "type": "string",
+                "format": "decimal",
+                "title": "Gesamte Umlagemenge des Verteilkreises"
+              },
+              "source": {
+                "type": "string",
+                "title": "Fundstelle für Gesamtkosten und Umlagemengen"
+              },
+              "lease_source": {
+                "type": "string",
+                "title": "Fundstelle für den maßgeblichen Umlageschlüssel"
+              }
+            },
+            "nullable": true,
+            "title": "Neuberechnung nach dem maßgeblichen Umlageschlüssel",
+            "default": null
+          },
+          "co2": {
+            "type": "object",
+            "properties": {
+              "landlord_share": {
+                "type": "string",
+                "format": "decimal",
+                "title": "CO₂-Anteil des Vermieters (€)"
+              },
+              "tenant_share": {
+                "type": "string",
+                "format": "decimal",
+                "title": "CO₂-Anteil des Mieters (€)"
+              },
+              "tenant_percent": {
+                "type": "string",
+                "format": "decimal",
+                "title": "CO₂-Anteil des Mieters (%)"
+              },
+              "intensity": {
+                "type": "string",
+                "format": "decimal",
+                "title": "CO₂-Ausstoß (kg/m²/Jahr)"
+              },
+              "already_deducted": {
+                "type": "boolean",
+                "title": "Vermieteranteil bereits im Eingabebetrag abgezogen"
+              },
+              "source": {
+                "type": "string",
+                "title": "Fundstelle der CO₂-Aufteilung"
+              }
+            },
+            "nullable": true,
+            "title": "CO₂-Aufteilung der Einzelabrechnung",
+            "default": null
+          },
+          "review": {
+            "type": "string",
+            "nullable": true,
+            "title": "Offene Prüfung (was fehlt und von wem)",
+            "default": null
           }
         }
       },
@@ -493,6 +620,64 @@
       "nullable": true,
       "title": "Hausgeldabrechnung: Ende des Zeitraums, den sie selbst nennt",
       "default": null
+    },
+    "weg": {
+      "type": "object",
+      "properties": {
+        "total": {
+          "type": "string",
+          "format": "decimal",
+          "title": "Gesamtkosten der Wohnung laut WEG (€)"
+        },
+        "recoverable": {
+          "type": "string",
+          "format": "decimal",
+          "title": "Als umlagefähig bezeichnet laut WEG (€)"
+        },
+        "owner_only": {
+          "type": "string",
+          "format": "decimal",
+          "title": "Als nicht umlagefähig bezeichnet laut WEG (€)"
+        },
+        "paid": {
+          "type": "string",
+          "format": "decimal",
+          "title": "Bezahltes Hausgeld (€)"
+        },
+        "balance": {
+          "type": "string",
+          "format": "decimal",
+          "title": "Saldo Hausgeldabrechnung (€)"
+        },
+        "source": {
+          "type": "string",
+          "title": "Fundstelle der Hausgeldabrechnung"
+        },
+        "recoverable_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "Positionsnummern laut WEG umlagefähig"
+        },
+        "owner_only_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "Positionsnummern laut WEG nicht umlagefähig"
+        }
+      },
+      "nullable": true,
+      "title": "Hausgeldabrechnung des Eigentümers",
+      "default": null
+    },
+    "review_questions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "title": "Offene Nachweise zur Abrechnung"
     }
   }
 }

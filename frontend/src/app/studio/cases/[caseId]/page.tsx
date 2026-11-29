@@ -514,6 +514,8 @@ export default function CasePage({ params }: { params: Promise<{ caseId: string 
   const dirty = JSON.stringify(input) !== JSON.stringify(c.input);
   // A waiting case's result and letters stand like a ready one's; only the awaited facts do not.
   const shown = c.status === "ready" || c.status === "waiting";
+  const evidenceLocked = shown || Boolean(c.result) || ["assessing", "deciding"].includes(c.status);
+  const reviewSchema = c.status === "blocked" ? c.schemas?.result.properties?.review : undefined;
   const awaited = c.status === "waiting" ? (c.run?.waiting_for ?? []) : [];
   const pending = c.status === "deciding" ? (c.run?.deciding ?? []) : [];
   const attachedIds = new Set(c.files.map((f) => f.id));
@@ -563,7 +565,7 @@ export default function CasePage({ params }: { params: Promise<{ caseId: string 
         {c.questions.length > 0 && (
           <Notice
             tone="warning"
-            title="Open questions. No figures until they are answered, in the input or in the agent's settings."
+            title="Open questions to resolve before settlement"
             items={c.questions}
           />
         )}
@@ -575,9 +577,12 @@ export default function CasePage({ params }: { params: Promise<{ caseId: string 
         {c.computed_revision === null && (
           <p className="text-sm text-muted-foreground">Not computed since the input was last saved.</p>
         )}
-        {shown && c.result && c.schemas && (
+        {(shown || Boolean(reviewSchema && c.result?.review)) && c.result && c.schemas && (
           <div className="studio-section p-5 sm:p-6">
-            <ResultView schema={c.schemas.result} value={c.result} />
+            <ResultView
+              schema={reviewSchema ? { ...c.schemas.result, properties: { review: reviewSchema } } : c.schemas.result}
+              value={c.result}
+            />
           </div>
         )}
         {c.assumptions.length > 0 && <Notice tone="muted" title="Assumptions stated with this result" items={c.assumptions} />}
@@ -601,7 +606,9 @@ export default function CasePage({ params }: { params: Promise<{ caseId: string 
       <section className="studio-section mt-8 p-5 sm:p-6">
         <h2 className="text-lg font-semibold text-ink">Documents</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          What this case is computed from. A document attached here cannot be deleted from Files.
+          {evidenceLocked
+            ? "Save the case input again to change the documents used for this review or statement."
+            : "Documents attached to this case are used when reading and checking its input."}
         </p>
         {c.files.length > 0 && (
           <ul className="mt-4 divide-y divide-border rounded-xl border border-border bg-white">
@@ -631,7 +638,7 @@ export default function CasePage({ params }: { params: Promise<{ caseId: string 
                   </button>
                   <button
                     className="studio-secondary"
-                    disabled={busy}
+                    disabled={busy || evidenceLocked}
                     onClick={() => act(() => api.detachCaseFile(c.id, f.id))}
                   >
                     Detach
@@ -642,7 +649,7 @@ export default function CasePage({ params }: { params: Promise<{ caseId: string 
           </ul>
         )}
         <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
-          <button className="studio-secondary" disabled={busy} onClick={() => picker.current?.click()}>
+          <button className="studio-secondary" disabled={busy || evidenceLocked} onClick={() => picker.current?.click()}>
             <Icon name="plus" size={14} width={2.2} />
             Upload documents
           </button>
@@ -677,7 +684,7 @@ export default function CasePage({ params }: { params: Promise<{ caseId: string 
             <select
               aria-label="Attach a file already in this workspace"
               value=""
-              disabled={busy}
+              disabled={busy || evidenceLocked}
               onChange={(e) => e.target.value && act(() => api.attachCaseFile(c.id, e.target.value))}
               className="h-9 rounded-lg border border-border bg-white px-3 text-[13px] text-ink sm:max-w-xs"
             >

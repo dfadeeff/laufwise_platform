@@ -114,6 +114,12 @@ after a restart, and an unattended wait or decision expires (`workflow-procedure
 governed loop of enforced runbook steps stays closed for modification; these kinds sit beside it.
 A case becomes a run of its agent's procedure.
 
+A function can also return a review artifact alongside blocking questions when its result
+form declares a review object. The runner calls that function's check with the artifact in
+review mode before exposing it. The case remains blocked and the run never reaches letter
+generation. Saving the input clears the artifact. An attachment cannot change while the case
+shows a checked result or uses its documents in a pending assessment or decision.
+
 ### D4 — Guardrails: a panel of plain questions, enforced by the platform
 
 The Studio shows every agent's guardrails as questions with their answers, on by default:

@@ -552,6 +552,14 @@ async def extract_case(
     return await _case_detail(session, case, tenant, principal)
 
 
+def _require_editable_evidence(case: WorkflowCase) -> None:
+    if case.result is not None or case.status in (*approvals.SENDABLE, "assessing", "deciding"):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "the case is using these documents; save the input before changing the attachments",
+        )
+
+
 @cases_router.post("/{case_id}/files")
 async def attach_file(
     case_id: str,
@@ -565,6 +573,7 @@ async def attach_file(
     if file is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "no such file")
     if file.id not in {f.id for f in await repo.workflow_case_files(session, case.id)}:
+        _require_editable_evidence(case)
         service.attach(session, case, file)
         try:
             await session.commit()
@@ -585,12 +594,7 @@ async def detach_file(
     file = await repo.get_stored_file(session, _uuid(file_id, "file"), tenant.id)
     if file is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "no such file")
-    if case.status in approvals.SENDABLE:
-        # The result stands on these documents; detaching one would take its evidence away.
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            "the case's result was computed from this document; change the input first",
-        )
+    _require_editable_evidence(case)
     await service.detach(session, case, file)
     await session.commit()
     return await _case_detail(session, case, tenant, principal)

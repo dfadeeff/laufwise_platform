@@ -107,6 +107,19 @@ def _function(step: Step, run: _Run) -> str | Jump | None:
         return "draft"
     if computed.questions:
         run.case.questions = list(computed.questions)
+        if computed.review is not None:
+            check = next((s for s in run.workflow.procedure if s.kind == "check" and s.of == step.id), None)
+            if check is None:
+                raise FunctionFailed("contract", "an internal review requires a check")
+            problems = run.workflow.check(run.input, run.settings, computed.review, check.function, review=True)
+            if problems:
+                run.case.problems = list(problems)
+                return "failed"
+            run.record.outputs = {
+                **run.record.outputs,
+                step.id: {**run.record.outputs[step.id], "review": computed.review},
+            }
+            run.case.result = computed.review
         return "blocked"
     return GO_ON
 
