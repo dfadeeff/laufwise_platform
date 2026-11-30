@@ -57,6 +57,20 @@ class OpenAITranscriber:
         self._transport = transport
 
     async def transcribe(self, doc: Document) -> str:
+        """The copy, every page of it. A copy that stops short is asked for once more (NK-05: one
+        short copy of a lease aborted the whole case); short twice, it is refused."""
+        try:
+            page_count = len(PdfReader(io.BytesIO(doc.data)).pages) if doc.media_type == "application/pdf" else 1
+        except PdfReadError as exc:
+            raise TranscriptionUnavailable(f"{doc.name}: could not verify the PDF page count.") from exc
+        expected = [str(number) for number in range(1, page_count + 1)]
+        for _ in range(2):
+            text = await self._copy(doc)
+            if re.findall(r"^--- Seite ([1-9][0-9]*) ---[ \t]*\r?$", text, re.MULTILINE) == expected:
+                return text
+        raise TranscriptionUnavailable(f"{doc.name}: the transcript has incomplete page coverage.")
+
+    async def _copy(self, doc: Document) -> str:
         body = {
             "model": self.model,
             "store": False,
@@ -91,13 +105,6 @@ class OpenAITranscriber:
                     text += part["text"]
         if not text.strip():
             raise TranscriptionUnavailable(f"{doc.name}: the model returned no text")
-        try:
-            page_count = len(PdfReader(io.BytesIO(doc.data)).pages) if doc.media_type == "application/pdf" else 1
-        except PdfReadError as exc:
-            raise TranscriptionUnavailable(f"{doc.name}: could not verify the PDF page count.") from exc
-        pages = re.findall(r"^--- Seite ([1-9][0-9]*) ---[ \t]*\r?$", text, re.MULTILINE)
-        if pages != [str(number) for number in range(1, page_count + 1)]:
-            raise TranscriptionUnavailable(f"{doc.name}: the transcript has incomplete page coverage.")
         return text
 
 
