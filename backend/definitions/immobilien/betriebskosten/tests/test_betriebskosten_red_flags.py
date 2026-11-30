@@ -25,6 +25,7 @@ from betriebskosten.model import (
     parse_case,
 )
 from betriebskosten.verify import verify
+from betriebskosten.workflow import compute_step
 
 CATALOGUE = load_catalogue()
 UNIT_SHARE = Policy(basis="unit_share")
@@ -212,3 +213,38 @@ def test_both_cases_still_pass_the_stricter_check() -> None:
         case = parse_case(raw)
         assert verify(case, settle(case, CATALOGUE, UNIT_SHARE), CATALOGUE) == []
 
+
+
+CO2 = {"landlord_share": "60.00", "tenant_share": "40.00", "tenant_percent": "40", "intensity": "25.0",
+       "already_deducted": False, "source": "Unterlage 2"}
+
+
+def _with(path: str, value):
+    """NK02 with one value at `path` (dots, list indexes as numbers) replaced by what a reader wrote."""
+    raw = _raw()
+    raw["positions"][1]["co2"] = dict(CO2)
+    *parents, last = [int(k) if k.isdigit() else k for k in path.split(".")]
+    target = raw
+    for key in parents:
+        target = target[key]
+    target[last] = value
+    return raw
+
+
+@pytest.mark.parametrize(
+    ("path", "value", "message"),
+    [
+        # NK-05 run 2: only "[<class 'decimal.ConversionSyntax'>]" said what was wrong, and not where.
+        ("positions.1.co2.tenant_percent", "40 %", "positions[1].co2.tenant_percent: „40 %“ ist keine Zahl."),
+        ("positions.3.amount", "ca. 78,60", "positions[3].amount: „ca. 78,60“ ist kein Betrag."),
+        ("positions.9.excluded.0.amount", "64,00 €", "positions[9].excluded[0].amount: „64,00 €“ ist kein Betrag."),
+        ("tenancies.1.monthly_advance", "195,-", "tenancies[1].monthly_advance: „195,-“ ist kein Betrag."),
+        ("heating.readings.0.share", "68 %", "heating.readings[0].share: „68 %“ ist keine Zahl."),
+        ("period_end", "31.12.2025", "period_end: „31.12.2025“ ist kein Datum (JJJJ-MM-TT)."),
+        ("positions.0.amount", "268.405", "positions[0].amount: „268.405“ hat mehr als zwei Nachkommastellen."),
+    ],
+)
+def test_a_value_that_is_not_a_number_or_date_is_named_at_its_field(path, value, message) -> None:
+    assert parse_case(_with("positions.1.co2.tenant_percent", "40")).positions[1].co2 is not None  # the base is valid
+    assert _refused(_with(path, value)) == [message]
+    assert compute_step(_with(path, value), {"basis": "unit_share"}, {})["errors"] == [message]
