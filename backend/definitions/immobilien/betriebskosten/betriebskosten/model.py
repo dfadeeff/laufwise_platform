@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 VACANCY = "Vermieter (Leerstand)"
@@ -403,30 +403,46 @@ class CaseError(ValueError):
         self.messages = messages
 
 
-def _money(value: Any) -> Decimal:
+# Each conversion names the field it reads (`at`, e.g. "positions[3].co2.tenant_percent"), so a
+# value the reader wrote in the wrong notation is reported where it stands (NK-05: "40 %" was
+# reported as a bare decimal.ConversionSyntax, and nobody could tell which field held it).
+
+
+def _money(value: Any, at: str) -> Decimal:
     """A euro amount as written: finite, at most two decimal places. A third place is refused
     rather than rounded, so 268.405 never silently becomes 268.40."""
-    amount = Decimal(str(value))
+    try:
+        amount = Decimal(str(value))
+    except InvalidOperation:
+        amount = Decimal("NaN")
     if not amount.is_finite():
-        raise CaseError([f"„{value}“ ist kein Betrag."])
+        raise CaseError([f"{at}: „{value}“ ist kein Betrag."])
     if amount != amount.quantize(Decimal("0.01")):
-        raise CaseError([f"„{value}“ hat mehr als zwei Nachkommastellen."])
+        raise CaseError([f"{at}: „{value}“ hat mehr als zwei Nachkommastellen."])
     return amount.quantize(Decimal("0.01"))
 
 
-def _number(value: Any) -> Decimal:
-    number = Decimal(str(value))
+def _number(value: Any, at: str) -> Decimal:
+    try:
+        number = Decimal(str(value))
+    except InvalidOperation:
+        number = Decimal("NaN")
     if not number.is_finite():
-        raise CaseError([f"„{value}“ ist keine Zahl."])
+        raise CaseError([f"{at}: „{value}“ ist keine Zahl."])
     return number
 
 
-def _day(value: Any) -> date:
-    return value if isinstance(value, date) else date.fromisoformat(str(value))
+def _day(value: Any, at: str) -> date:
+    if isinstance(value, date):
+        return value
+    try:
+        return date.fromisoformat(str(value))
+    except ValueError:
+        raise CaseError([f"{at}: „{value}“ ist kein Datum (JJJJ-MM-TT)."]) from None
 
 
-def _maybe_day(value: Any) -> date | None:
-    return None if value in (None, "") else _day(value)
+def _maybe_day(value: Any, at: str) -> date | None:
+    return None if value in (None, "") else _day(value, at)
 
 
 def parse_case(raw: dict[str, Any]) -> Case:
@@ -571,9 +587,11 @@ def _late(raw: dict[str, Any]) -> LateAssessment | None:
     return LateAssessment(
         positions=tuple(
             LatePosition(
-                p["position_id"], bool(p.get("responsible")), _maybe_day(p.get("could_bill_from")), p.get("obstacle") or None
+                p["position_id"], bool(p.get("responsible")),
+                _maybe_day(p.get("could_bill_from"), f"assessment.late_billing.positions[{i}].could_bill_from"),
+                p.get("obstacle") or None,
             )
-            for p in assessed.get("positions") or []
+            for i, p in enumerate(assessed.get("positions") or [])
         ),
         damages_claim=bool((assessed.get("damages_claim") or {}).get("possible")),
         lesson=str((assessed.get("lesson") or {}).get("text") or ""),
@@ -586,42 +604,49 @@ def _rent_increase(raw: dict[str, Any]) -> RentIncrease | None:
         return None
     assessed = (raw.get("assessment") or {}).get("rent_increase") or {}
     rents = _base_rents(
-        [RentStep(_day(s["start"]), _money(s["rent"]), _money(s.get("surcharge") or "0"), s.get("basis") or "558")
-         for s in sorted(r["rents"], key=lambda s: s["start"])]
+        [RentStep(_day(s["start"], f"rent_increase.rents[{i}].start"), _money(s["rent"], f"rent_increase.rents[{i}].rent"),
+                  _money(s.get("surcharge") or "0", f"rent_increase.rents[{i}].surcharge"), s.get("basis") or "558")
+         for i, s in sorted(enumerate(r["rents"]), key=lambda e: e[1]["start"])]
     )
     return RentIncrease(
         tenant=r["tenant"],
-        area_sqm=_number(r["area_sqm"]),
-        local_rent_per_sqm=_money(r["local_rent_per_sqm"]) if r.get("local_rent_per_sqm") not in (None, "") else None,
-        delivered=_day(r["delivered"]),
+        area_sqm=_number(r["area_sqm"], "rent_increase.area_sqm"),
+        local_rent_per_sqm=(
+            _money(r["local_rent_per_sqm"], "rent_increase.local_rent_per_sqm")
+            if r.get("local_rent_per_sqm") not in (None, "") else None
+        ),
+        delivered=_day(r["delivered"], "rent_increase.delivered"),
         rents=rents,
-        cap_percent=_number(assessed["cap_percent"]) if assessed.get("cap_percent") not in (None, "") else None,
+        cap_percent=(
+            _number(assessed["cap_percent"], "assessment.rent_increase.cap_percent")
+            if assessed.get("cap_percent") not in (None, "") else None
+        ),
         cap_basis=str((assessed.get("basis") or {}).get("quote") or ""),
     )
 
 
-def _allocation(raw: dict[str, Any] | None) -> Allocation | None:
+def _allocation(raw: dict[str, Any] | None, at: str) -> Allocation | None:
     if raw is None:
         return None
     return Allocation(
         key=raw["key"],
-        total=_money(raw["total"]),
-        numerator=_number(raw["numerator"]),
-        denominator=_number(raw["denominator"]),
+        total=_money(raw["total"], f"{at}.total"),
+        numerator=_number(raw["numerator"], f"{at}.numerator"),
+        denominator=_number(raw["denominator"], f"{at}.denominator"),
         source=raw["source"],
         lease_source=raw["lease_source"],
     )
 
 
-def _co2(raw: dict[str, Any] | None) -> CO2Share | None:
+def _co2(raw: dict[str, Any] | None, at: str) -> CO2Share | None:
     if raw is None:
         return None
     already_deducted = raw.get("already_deducted")
     if not isinstance(already_deducted, bool):
         raise CaseError(["Bitte belegen, ob der CO₂-Vermieteranteil bereits abgezogen wurde."])
-    landlord_share = _money(raw["landlord_share"])
-    tenant_share = _money(raw["tenant_share"])
-    percentage = _number(raw["tenant_percent"])
+    landlord_share = _money(raw["landlord_share"], f"{at}.landlord_share")
+    tenant_share = _money(raw["tenant_share"], f"{at}.tenant_share")
+    percentage = _number(raw["tenant_percent"], f"{at}.tenant_percent")
     total = landlord_share + tenant_share
     cent = Decimal("0.01")
     # Accept the reader's fraction notation only when the separately documented shares identify it.
@@ -635,7 +660,7 @@ def _co2(raw: dict[str, Any] | None) -> CO2Share | None:
         landlord_share=landlord_share,
         tenant_share=tenant_share,
         tenant_percent=percentage,
-        intensity=_number(raw["intensity"]),
+        intensity=_number(raw["intensity"], f"{at}.intensity"),
         already_deducted=already_deducted,
         source=raw["source"],
     )
@@ -668,11 +693,11 @@ def _weg(raw: dict[str, Any] | None) -> WegAccounting | None:
     if any(raw.get(key) in (None, "") for key in ("total", "recoverable", "owner_only", "paid", "balance")):
         raise CaseError(["Für die Hausgeldabrechnung fehlen Gesamtkosten, Zwischensummen, Zahlungen oder Saldo."])
     return WegAccounting(
-        total=_money(raw["total"]),
-        recoverable=_money(raw["recoverable"]),
-        owner_only=_money(raw["owner_only"]),
-        paid=_money(raw["paid"]),
-        balance=_money(raw["balance"]),
+        total=_money(raw["total"], "weg.total"),
+        recoverable=_money(raw["recoverable"], "weg.recoverable"),
+        owner_only=_money(raw["owner_only"], "weg.owner_only"),
+        paid=_money(raw["paid"], "weg.paid"),
+        balance=_money(raw["balance"], "weg.balance"),
         source=raw["source"],
         recoverable_ids=tuple(raw["recoverable_ids"]),
         owner_only_ids=tuple(raw["owner_only_ids"]),
@@ -688,53 +713,54 @@ def _build(raw: dict[str, Any]) -> Case:
         heating = None  # the bill is named, not how it splits: nothing to split it by (NK-04)
     return Case(
         unit=raw["unit"],
-        period_start=_day(raw["period_start"]),
-        period_end=_day(raw["period_end"]),
-        statement_from=_maybe_day(raw.get("statement_from")),
-        statement_to=_maybe_day(raw.get("statement_to")),
+        period_start=_day(raw["period_start"], "period_start"),
+        period_end=_day(raw["period_end"], "period_end"),
+        statement_from=_maybe_day(raw.get("statement_from"), "statement_from"),
+        statement_to=_maybe_day(raw.get("statement_to"), "statement_to"),
         weg=_weg(raw.get("weg")),
         review_questions=tuple(question.strip() for question in questions if question.strip()),
         positions=tuple(
             Position(
                 id=p["id"],
                 label=p["label"],
-                amount=_money(p["amount"]),
+                amount=_money(p["amount"], f"positions[{i}].amount"),
                 category=p.get("category"),
                 source=p["source"],
                 weg_key=p.get("weg_key"),
-                allocation=_allocation(p.get("allocation")),
-                co2=_co2(p.get("co2")),
+                allocation=_allocation(p.get("allocation"), f"positions[{i}].allocation"),
+                co2=_co2(p.get("co2"), f"positions[{i}].co2"),
                 review=(p.get("review") or "").strip() or None,
                 excluded=tuple(
-                    Exclusion(_money(e["amount"]), e["category"], e["source"])
-                    for e in p.get("excluded", ())
+                    Exclusion(_money(e["amount"], f"positions[{i}].excluded[{j}].amount"), e["category"], e["source"])
+                    for j, e in enumerate(p.get("excluded", ()))
                 ),
             )
-            for p in raw["positions"]
+            for i, p in enumerate(raw["positions"])
         ),
         tenancies=tuple(
             Tenancy(
                 tenant=t["tenant"],
-                start=_maybe_day(t.get("start")),
-                end=_maybe_day(t.get("end")),
-                monthly_advance=_money(t["monthly_advance"]),
+                start=_maybe_day(t.get("start"), f"tenancies[{i}].start"),
+                end=_maybe_day(t.get("end"), f"tenancies[{i}].end"),
+                monthly_advance=_money(t["monthly_advance"], f"tenancies[{i}].monthly_advance"),
                 advances_paid=(
-                    _money(t["advances_paid"]) if t.get("advances_paid") not in (None, "") else None
+                    _money(t["advances_paid"], f"tenancies[{i}].advances_paid")
+                    if t.get("advances_paid") not in (None, "") else None
                 ),
             )
-            for t in raw["tenancies"]
+            for i, t in enumerate(raw["tenancies"])
         ),
         lease=_lease(raw),
         heating=(
             Heating(
                 position_id=heating["position_id"],
-                base_share=_number(heating["base_share"]),
+                base_share=_number(heating["base_share"], "heating.base_share"),
                 readings=tuple(
-                    Reading(_day(r["end"]), _number(r["share"]))
-                    for r in heating.get("readings", ())
+                    Reading(_day(r["end"], f"heating.readings[{i}].end"), _number(r["share"], f"heating.readings[{i}].share"))
+                    for i, r in enumerate(heating.get("readings", ()))
                 ),
                 hot_water_share=(
-                    _number(heating["hot_water_share"])
+                    _number(heating["hot_water_share"], "heating.hot_water_share")
                     if heating.get("hot_water_share") not in (None, "")
                     else None
                 ),
@@ -742,7 +768,7 @@ def _build(raw: dict[str, Any]) -> Case:
             if heating
             else None
         ),
-        today=_maybe_day(raw.get("today")),
+        today=_maybe_day(raw.get("today"), "today"),
         rent_increase=_rent_increase(raw),
         late=_late(raw),
     )

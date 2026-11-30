@@ -8,6 +8,7 @@ Responses API over the `httpx` already in use; another provider is another class
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 from dataclasses import dataclass
@@ -31,6 +32,15 @@ SYSTEM = (
 
 class ReaderUnavailable(Exception):
     """No model is configured, or it did not answer usefully. Nothing was changed."""
+
+
+class _Transient(ReaderUnavailable):
+    """A failure that asking again may cure: no answer in time, a rate limit or an overloaded
+    model, an empty answer. A refusal or an answer that is not the form is not one."""
+
+
+# Seconds before the one retry of a transient failure (NK-05 run 3: three runs at once, one blank failure).
+RETRY_AFTER = 5.0
 
 
 @dataclass(frozen=True)
@@ -95,6 +105,13 @@ class OpenAIReader:
             },
         }
         try:
+            return await self._ask(body)
+        except _Transient:
+            await asyncio.sleep(RETRY_AFTER)
+        return await self._ask(body)
+
+    async def _ask(self, body: dict) -> dict:
+        try:
             async with httpx.AsyncClient(timeout=240, transport=self._transport) as client:
                 res = await client.post(
                     "https://api.openai.com/v1/responses",
@@ -102,7 +119,9 @@ class OpenAIReader:
                     headers={"Authorization": f"Bearer {self._key}"},
                 )
         except httpx.HTTPError as exc:
-            raise ReaderUnavailable(f"the model did not answer: {exc}") from exc
+            raise _Transient(f"the model did not answer: {str(exc) or type(exc).__name__}") from exc
+        if res.status_code == 429 or res.status_code >= 500:
+            raise _Transient(f"the model refused: {res.status_code} {res.text[:300]}")
         if res.status_code != 200:
             raise ReaderUnavailable(f"the model refused: {res.status_code} {res.text[:300]}")
         for item in res.json().get("output", []):
@@ -114,7 +133,7 @@ class OpenAIReader:
                         return json.loads(part["text"])
                     except json.JSONDecodeError as exc:
                         raise ReaderUnavailable("the model answered without valid JSON") from exc
-        raise ReaderUnavailable("the model returned no form")
+        raise _Transient("the model returned no form")
 
 
 def document_reader() -> DocumentReader:

@@ -160,3 +160,33 @@ def test_mixed_pdf_with_a_scanned_page_needs_transcription() -> None:
     writer.write(output)
 
     assert needs_transcript(Document("Mietvertrag.pdf", "application/pdf", output.getvalue()))
+
+
+def _answers(*texts: str) -> tuple[httpx.MockTransport, list[dict]]:
+    """A model that answers each call with the next text, completed."""
+    seen: list[dict] = []
+    replies = iter(texts)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(request.content))
+        return httpx.Response(200, json={"status": "completed",
+                                         "output": [{"content": [{"type": "output_text", "text": next(replies)}]}]})
+
+    return httpx.MockTransport(handler), seen
+
+
+def test_a_short_copy_is_asked_for_once_more_before_the_case_fails() -> None:
+    # NK-05 run 1: one short copy of "Mietvertrag Karlstraße.pdf" aborted the whole case.
+    transport, seen = _answers("--- Seite 2 ---\nText", TRANSCRIPT)
+    text = asyncio.run(OpenAITranscriber("key", "m", transport).transcribe(
+        Document("Mietvertrag Karlstraße.pdf", "application/pdf", scanned_pdf())))
+    assert text == TRANSCRIPT
+    assert len(seen) == 2
+
+
+def test_a_copy_short_twice_is_refused_and_not_asked_a_third_time() -> None:
+    transport, seen = _answers("--- Seite 2 ---\nText", "kein Seitenkopf")
+    with pytest.raises(TranscriptionUnavailable, match="page coverage"):
+        asyncio.run(OpenAITranscriber("key", "m", transport).transcribe(
+            Document("scan.pdf", "application/pdf", scanned_pdf())))
+    assert len(seen) == 2
