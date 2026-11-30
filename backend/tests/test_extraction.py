@@ -144,10 +144,62 @@ def test_the_reader_is_told_which_flat_of_several_the_case_is_about() -> None:
         ),
     ],
 )
-def test_a_reader_that_does_not_answer_usefully_changes_nothing(response, match) -> None:
+def test_a_reader_that_does_not_answer_usefully_changes_nothing(response, match, no_wait) -> None:
     reader, _ = _reader(lambda r: response)
     with pytest.raises(ReaderUnavailable, match=match):
         asyncio.run(reader.read({}, "", [Document("a.txt", "text/plain", b"x")]))
+
+
+@pytest.fixture
+def no_wait(monkeypatch):
+    from app.extraction import reader as reader_module
+
+    monkeypatch.setattr(reader_module, "RETRY_AFTER", 0)
+
+
+FORM = {"output": [{"type": "message", "content": [{"type": "output_text", "text": '{"unit": "W3"}'}]}]}
+
+
+@pytest.mark.parametrize(
+    "first",
+    [
+        httpx.ReadTimeout(""),  # NK-05 run 3: "the model did not answer: " and nothing after it
+        httpx.Response(429, text="rate limited"),
+        httpx.Response(503, text="overloaded"),
+        httpx.Response(200, json={"output": []}),  # an empty answer
+    ],
+)
+def test_a_model_that_fails_once_is_asked_once_more(first, no_wait) -> None:
+    replies = iter([first, httpx.Response(200, json=FORM)])
+
+    def answer(request):
+        reply = next(replies)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    reader, seen = _reader(answer)
+    got = asyncio.run(reader.read({}, "", [Document("a.txt", "text/plain", b"x")]))
+    assert got == {"unit": "W3"}
+    assert len(seen) == 2
+
+
+def test_a_model_that_fails_twice_says_why_never_blank(no_wait) -> None:
+    def answer(request):
+        raise httpx.ReadTimeout("")
+
+    reader, seen = _reader(answer)
+    with pytest.raises(ReaderUnavailable, match="the model did not answer: ReadTimeout"):
+        asyncio.run(reader.read({}, "", [Document("a.txt", "text/plain", b"x")]))
+    assert len(seen) == 2
+
+
+def test_a_refusal_is_not_asked_again(no_wait) -> None:
+    refusal = {"output": [{"content": [{"type": "refusal", "refusal": "no"}]}]}
+    reader, seen = _reader(lambda r: httpx.Response(200, json=refusal))
+    with pytest.raises(ReaderUnavailable, match="declined"):
+        asyncio.run(reader.read({}, "", [Document("a.txt", "text/plain", b"x")]))
+    assert len(seen) == 1
 
 
 # --- the API, against the database ---------------------------------------------------------
