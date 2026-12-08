@@ -52,7 +52,7 @@ export type Tag = { tag: number; von: number; bis: number; pausen: [number, numb
 export type KalenderEintrag = { id: string; art: string; status: string; beginnt: string; endet: string; ressource_id: string; ressource: string; objekt_id: string; adresse: string; ort: string; we: number;
   plz?: string; projekt?: string; tage?: string[]; personenstunden?: number | null; erledigt?: boolean };
 export type KalenderAntwort = { art: string | null; von: string; bis: string; eintraege: KalenderEintrag[]; zaehler: Record<string, number>; plz: string[];
-  tage: { datum: string; kapazitaet_we: number; belegt_we: number }[]; personen: { id: string; name: string; aktiv: boolean }[] };
+  tage: KapTag[]; personen: { id: string; name: string; aktiv: boolean }[] };
 
 export async function hole<T>(pfad: string): Promise<T> {
   return antwort<T>(await fetch(`/api/v1/${pfad}`, { headers: { Accept: "application/json" } }));
@@ -185,3 +185,5 @@ export type StatusFolgen = {
   projekt: string; von: string; nach: string; unterprojekte: number; warten_auf_termin: number; laufende_erinnerungen: number;
   vorschlaege: number; termine: number; klaerfaelle_offen: number; stand: string;
 };
+
+export type KapTag = { datum: string; kapazitaet_we: number; belegt_we: number; kapazitaet_objekte: number; belegt_objekte: number };

@@ -38,7 +38,7 @@ export default function Objekte() {
   const [seite, setSeite] = useState(0);
 
   useEffect(() => {
-    const t = setTimeout(() => setze("q", eingabe.trim() || null), 250);
+    const t = setTimeout(() => { if ((new URLSearchParams(window.location.search).get("q") ?? "") !== eingabe.trim()) setze("q", eingabe.trim() || null); }, 250);
     return () => clearTimeout(t);
   }, [eingabe]); // eslint-disable-line react-hooks/exhaustive-deps
 

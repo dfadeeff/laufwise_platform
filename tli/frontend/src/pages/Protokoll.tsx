@@ -46,7 +46,8 @@ export default function Protokoll() {
   const setze = (k: string, v: string | null) =>
     setParams((p) => { const x = new URLSearchParams(p); if (v) x.set(k, v); else x.delete(k); if (k === "gruppe") x.delete("art"); return x; }, { replace: true });
 
-  useEffect(() => { const t = setTimeout(() => setze("q", eingabe.trim() || null), 300); return () => clearTimeout(t); }, [eingabe]); // eslint-disable-line react-hooks/exhaustive-deps
+  // only when the text really changed: a write on mount would rewrite the URL and drop the global project
+  useEffect(() => { const t = setTimeout(() => { if ((new URLSearchParams(window.location.search).get("q") ?? "") !== eingabe.trim()) setze("q", eingabe.trim() || null); }, 300); return () => clearTimeout(t); }, [eingabe]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function laden(weiter: string | null) {
     setLaedt(true); setFehler(null);

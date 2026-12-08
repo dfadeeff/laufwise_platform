@@ -45,6 +45,8 @@ async def uhr_tick() -> dict:
         out["abendmail"] = await leiter.abendmail_tick(s, werte, t)
     async with sm() as s, s.begin():
         out["anruf_nachfass"] = await leiter.nachfass_tick(s, werte, t)
+    async with sm() as s, s.begin():
+        out["lage"] = await leiter.lage_tick(s, werte, t)
     g = graph()
     echt = g is not None and werte["m365"]["versand"]
     async with sm() as s, s.begin():

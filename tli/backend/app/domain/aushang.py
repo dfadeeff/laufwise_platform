@@ -49,6 +49,17 @@ class Aushang:
     referenz: str
 
 
+def _fragen(a) -> str:
+    """Only offer what really exists: no „Rufen Sie uns an“ without a number."""
+    if a.telefon and a.email:
+        return f"Rufen Sie uns an ({a.telefon}) oder schreiben Sie an {a.email}."
+    if a.telefon:
+        return f"Rufen Sie uns an: {a.telefon}."
+    if a.email:
+        return f"Schreiben Sie uns: {a.email}."
+    return ""
+
+
 def _absatz(c: Canvas, text: str, x: float, y: float, breite: float, schrift: str, groesse: float, zeile: float) -> float:
     """Word-wrapped paragraph; returns the y below it."""
     for absatz in text.split("\n"):
@@ -120,8 +131,8 @@ def _seite(c: Canvas, a: Aushang) -> None:
     c.drawString(rand, y, "Bitte")
     y = _absatz(c, "• Halten Sie den Zugang zu Keller und Treppenhaus frei.\n"
                    "• Sorgen Sie dafür, dass jemand die Wohnung öffnen kann – oder geben Sie einer Nachbarin, einem Nachbarn "
-                   "oder der Hausverwaltung den Schlüssel.\n"
-                   "• Fragen? Rufen Sie uns an oder schreiben Sie uns.",
+                   "oder der Hausverwaltung den Schlüssel."
+                   + (f"\n• Fragen? {_fragen(a)}" if _fragen(a) else ""),
                 rand, y - 7 * mm, innen, "Helvetica", 11.5, 6 * mm)
 
     # footer

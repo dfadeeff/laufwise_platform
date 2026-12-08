@@ -1,12 +1,12 @@
 import { useMemo, useState } from "react";
 import { EIGENTUEMER, LEITUNGSWEG } from "../lib/format";
 
-// Same numbers as backend/app/domain/aufwand.py — shown as a suggestion, the server recomputes it.
+// Only a rough hint for the placeholder; the server decides with the settings and the experience table.
 const FAKTOR: Record<string, number> = { schacht: 1, leerrohr: 1, treppenhaus: 2.5, sonstiges: 2.5, wohnungssteiger: 3, fassade: 3 };
 const faustformel = (we: number, weg: string) => Math.round((2 + we * (FAKTOR[weg] ?? 0)) * 10) / 10;
 
 export type Befund = {
-  leitungsweg: string; geschosse: number; we_bestaetigt: number; aufwand_stunden: number; zugang_keller: boolean;
+  leitungsweg: string; geschosse: number; we_bestaetigt: number; aufwand_stunden: number | null; zugang_keller: boolean;
   zugang_treppenhaus: boolean; zugang_wohnung: boolean; eigentuemer_art: string; notiz: string | null;
 };
 
@@ -34,7 +34,7 @@ export default function BefundFormular({ we, fehler, sendet, absenden, abbrechen
       e.preventDefault();
       absenden({
         leitungsweg: weg, geschosse: zahl(geschosse || "0"), we_bestaetigt: zahl(weBest || "0"),
-        aufwand_stunden: zahl(stunden || (vorschlag != null ? String(vorschlag) : "0")),
+        aufwand_stunden: stunden.trim() ? zahl(stunden) : null,  // empty: the server uses its suggestion
         zugang_keller: zugang.keller, zugang_treppenhaus: zugang.treppenhaus, zugang_wohnung: zugang.wohnung,
         eigentuemer_art: art, notiz: notiz.trim() || null,
       });
@@ -73,7 +73,7 @@ export default function BefundFormular({ we, fehler, sendet, absenden, abbrechen
         </select>
       </Feld>
       <Feld label="Aufwand in Personenstunden" fehler={fehler.aufwand_stunden}
-        hilfe={vorschlag != null ? `Vorschlag nach Faustformel: ${String(vorschlag).replace(".", ",")} h (2 h + WE × Faktor des Leitungswegs). Leer lassen übernimmt ihn.` : "Erst den Leitungsweg wählen, dann erscheint ein Vorschlag."}>
+        hilfe={vorschlag != null ? `Leer lassen: das System setzt seinen Vorschlag ein – aus der Erfahrungstabelle, sonst nach Faustformel (etwa ${String(vorschlag).replace(".", ",")} h).` : "Erst den Leitungsweg wählen, dann erscheint ein Vorschlag."}>
         <input inputMode="decimal" value={stunden} onChange={(e) => setStunden(e.target.value)} className={feld}
           placeholder={vorschlag != null ? String(vorschlag).replace(".", ",") : "z. B. 6,5"} />
       </Feld>

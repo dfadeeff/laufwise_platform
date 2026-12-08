@@ -1,4 +1,3 @@
-import { useEffect } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowRight, Ban, CalendarClock, CheckCircle2, Clock, FileText, ListChecks, MailCheck, Send, Users } from "lucide-react";
 import { Fehler, Laden, Seitenkopf } from "../components/ui";
@@ -21,7 +20,8 @@ export default function Playbook() {
   const { daten: projekte } = useDaten<ProjektKarte[]>("projekte");
   const haupt = (projekte ?? []).filter((p) => !p.haupt_id);
   const pid = params.get("projekt") ?? "";
-  useEffect(() => { if (!pid && haupt.length) setParams({ projekt: haupt[0].id }, { replace: true }); }, [pid, haupt, setParams]);
+  // no project chosen: ask, never pick one silently (that would switch the whole app's project)
+  const waehle = (id: string) => setParams((p) => { const x = new URLSearchParams(p); x.set("projekt", id); return x; });
   const { daten, fehler, laedt } = useDaten<Daten>(pid ? `playbook?projekt_id=${pid}` : null);
 
   return (
@@ -30,11 +30,12 @@ export default function Playbook() {
         unter="Von der Objektliste bis zu den Zusagen: wo das Projekt steht und was als Nächstes zu tun ist." />
       <div className="-mx-1 mb-6 flex gap-2 overflow-x-auto px-1 pb-1" role="group" aria-label="Projekt">
         {haupt.map((p) => (
-          <button key={p.id} onClick={() => setParams({ projekt: p.id }, { replace: true })} aria-pressed={p.id === pid}
+          <button key={p.id} onClick={() => waehle(p.id)} aria-pressed={p.id === pid}
             className={`shrink-0 rounded-full border px-4 py-2 text-sm ${p.id === pid ? "border-champagne-400/60 bg-champagne-400/10 text-champagne-100" : "border-line text-text-2 hover:text-text"}`}>{p.name}</button>
         ))}
       </div>
-      {fehler ? <Fehler text={fehler} /> : !daten || laedt ? <Laden /> : (
+      {!pid ? <p className="text-sm text-text-2">Das Playbook gilt für ein Projekt: bitte oben eines wählen.</p>
+        : fehler ? <Fehler text={fehler} /> : !daten || laedt ? <Laden /> : (
         <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
           <ol className="grid gap-3">
             {daten.schritte.map((s) => {

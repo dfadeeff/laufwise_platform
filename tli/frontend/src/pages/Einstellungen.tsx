@@ -128,10 +128,17 @@ function Formular({ bereich }: { bereich: string }) {
   const wert = (f: Feld) => (f.pfad in entwurf ? entwurf[f.pfad] : f.wert);
   const setze = (p: string, v: unknown) => { setEntwurf((e) => ({ ...e, [p]: v })); setFelder((x) => { const { [p]: _, ...rest } = x; return rest; }); setMeldung(null); };
 
+  // a number field holds the text as typed; the server gets a number (or the text, and says what is wrong)
+  const alsWert = (p: string, v: unknown) => {
+    const f = liste.find((x) => x.pfad === p);
+    if (!f || (f.typ !== "zahl" && f.typ !== "ganz") || typeof v !== "string") return v;
+    const t = v.trim().replace(",", ".");
+    return t === "" ? null : Number.isNaN(Number(t)) ? v : Number(t);
+  };
   async function speichern() {
     setSpeichert(true); setMeldung(null);
     try {
-      const r = await sende<{ geaendert: string[] }>("PUT", "einstellungen", { erwartet_version: daten!.version, aenderungen: Object.fromEntries(geaendert.map((p) => [p, entwurf[p]])) });
+      const r = await sende<{ geaendert: string[] }>("PUT", "einstellungen", { erwartet_version: daten!.version, aenderungen: Object.fromEntries(geaendert.map((p) => [p, alsWert(p, entwurf[p])])) });
       setEntwurf({}); setNeu((x) => x + 1);
       setMeldung({ text: r.geaendert.length ? `Gespeichert: ${r.geaendert.length} Wert${r.geaendert.length > 1 ? "e" : ""}.` : "Nichts geändert.", gut: true });
     } catch (e) {
@@ -247,9 +254,9 @@ function Eingabe({ f, wert, fehler, geaendert, setze }: { f: Feld; wert: unknown
   return (
     <div>
       {kopf}
-      <input id={id} value={wert === null || wert === undefined ? "" : String(wert)} inputMode={zahl ? "decimal" : undefined}
+      <input id={id} value={wert === null || wert === undefined ? "" : typeof wert === "number" ? String(wert).replace(".", ",") : String(wert)} inputMode={zahl ? "decimal" : undefined}
         type={f.typ === "zeit" ? "time" : f.typ === "email" ? "email" : f.typ === "url" ? "url" : "text"}
-        onChange={(e) => setze(zahl && e.target.value !== "" && !Number.isNaN(Number(e.target.value.replace(",", "."))) ? Number(e.target.value.replace(",", ".")) : e.target.value)}
+        onChange={(e) => setze(e.target.value)}  // kept as typed („2,“ on the way to „2,5“); converted when saving
         placeholder={f.leer_ok ? "leer" : undefined} className={`${feld} ${rahmen} ${zahl ? "tabular sm:max-w-40" : ""}`} />
       {fuss}
     </div>

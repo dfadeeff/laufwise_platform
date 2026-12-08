@@ -145,14 +145,14 @@ class FallSeite(BaseModel):
 
 @router.get("/klaerfaelle", response_model=FallSeite)
 async def klaerfaelle(projekt_id: uuid.UUID | None = None, grund: str | None = None, ansicht: str = "offen",
-                      objekt_id: uuid.UUID | None = None, limit: int = Query(50, ge=1, le=2000), offset: int = Query(0, ge=0),
+                      objekt_id: uuid.UUID | None = None, ohne_anrufe: bool = False, limit: int = Query(50, ge=1, le=2000), offset: int = Query(0, ge=0),
                       s: AsyncSession = Depends(get_session)):
     if ansicht not in ("offen", "zurueckgestellt", "gesperrt", "erkundet", "alle_offen"):
         raise Abgelehnt("ungueltig", "Unbekannte Ansicht.", 422)
     _, t = await _ctx(s)
-    alle = await klaerung.faelle(s, t, projekt_id=projekt_id, grund=grund, ansicht=ansicht, objekt_id=objekt_id)
+    alle = await klaerung.faelle(s, t, projekt_id=projekt_id, grund=grund, ansicht=ansicht, objekt_id=objekt_id, ohne_anrufe=ohne_anrufe)
     zaehler: dict[str, int] = {}
-    for f in await klaerung.faelle(s, t, projekt_id=projekt_id, ansicht=ansicht, objekt_id=objekt_id):
+    for f in await klaerung.faelle(s, t, projekt_id=projekt_id, ansicht=ansicht, objekt_id=objekt_id, ohne_anrufe=ohne_anrufe):
         zaehler[f.grund] = zaehler.get(f.grund, 0) + 1
     return FallSeite(gesamt=len(alle), items=[_fall(f) for f in alle[offset:offset + limit]], zaehler=zaehler)
 

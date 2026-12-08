@@ -5,6 +5,7 @@ import { useParams, useSearchParams } from "react-router-dom";
 import { CalendarCheck2, CalendarX2, Check, Clock, Home, Phone } from "lucide-react";
 import { ApiFehler, holeOeffentlich, sende, type Slot } from "../../lib/api";
 import { tagKurz, tagVoll, uhr } from "../../lib/format";
+import { KontaktWege, useKontakt } from "./Kontakt";
 
 // The owner's page. Light and plain on purpose: many owners are older, many open it on a phone from a
 // mail they did not expect. Nothing happens on page load — mail scanners open links automatically, so a
@@ -22,6 +23,7 @@ export default function Buchung() {
   const [params] = useSearchParams();
   const [seite, setSeite] = useState<Seite | null>(null);
   const [fehler, setFehler] = useState<ApiFehler | null>(null);
+  const kontakt = useKontakt();
   const [meldung, setMeldung] = useState<string | null>(null);
   const [waehlen, setWaehlen] = useState(false);
   const [arbeitet, setArbeitet] = useState(false);
@@ -68,9 +70,9 @@ export default function Buchung() {
       <div className="relative z-10 mx-auto max-w-xl px-5 pb-16 pt-8 sm:pt-14">
         <header className="mb-7">
           <div className="text-xs font-medium uppercase tracking-[0.18em] text-[#8a7350]">{seite?.absender ?? "Glasfaser-Ausbau"}</div>
-          <h1 className="mt-2 text-[1.7rem] font-semibold leading-tight tracking-tight sm:text-3xl">{inst ? "Termin für die Glasfaser-Installation" : "Termin für die technische Auskundung"}</h1>
+          <h1 className="mt-2 text-[1.7rem] font-semibold leading-tight tracking-tight sm:text-3xl">{!seite ? "Ihr Glasfaser-Termin" : inst ? "Termin für die Glasfaser-Installation" : "Termin für die technische Auskundung"}</h1>
           <FaserLinie className="mt-3 opacity-80" />
-          {inst ? (
+          {!seite ? null : inst ? (
             <p className="mt-2 text-[15px] text-[#4d5566]">
               Unsere Techniker verlegen das Glasfaserkabel im Haus und setzen in jeder Wohnung eine Anschlussdose.
               Bitte informieren Sie Ihre Mieter: Der Ausbau ist mit Ihnen als Eigentümer vereinbart, für die Mieter entstehen keine neuen Verträge und keine Kosten.
@@ -88,6 +90,8 @@ export default function Buchung() {
           <Kasten>
             <div className="text-lg font-semibold">Dieser Link funktioniert nicht</div>
             <p className="mt-2 text-[15px] text-[#4d5566]">{fehler.message}</p>
+            <p className="mt-3 text-[15px] text-[#4d5566]">Sie erreichen uns so:</p>
+            <KontaktWege k={kontakt} />
           </Kasten>
         )}
 

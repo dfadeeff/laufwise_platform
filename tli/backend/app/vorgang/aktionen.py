@@ -13,6 +13,7 @@ booking and opens a Klärfall; a slot can never be booked twice (DB constraint, 
 from __future__ import annotations
 
 import uuid
+import dataclasses
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -157,7 +158,7 @@ async def _lage(s: AsyncSession, o: Objekt, werte: dict, jetzt: datetime, durch:
 
 
 def _ics(b: Buchung, o: Objekt, werte: dict, absage: bool = False) -> str:
-    return termin_ics(b.id, b.version, b.beginnt, b.endet, "Glasfaser: technische Auskundung",
+    return termin_ics(b.kalender_uid or b.id, b.version, b.beginnt, b.endet, "Glasfaser: technische Auskundung",
                       f"{o.strasse}, {o.plz} {o.ort}", f"Referenz {referenz(o.id)}", absage,
                       werte["absender"].get("kontakt_email") or None)
 
@@ -306,6 +307,8 @@ async def buchen(s: AsyncSession, objekt_id: uuid.UUID, werte: dict, jetzt: date
             await _absagen(s, b, "umgebucht" if b.status == "bestaetigt" else "ersetzt")
         await s.flush()
         neu = await _buchung_anlegen(s, o.id, slot, "bestaetigt", None)
+        if alt is not None:  # the owner's calendar moves the event it already has
+            neu.kalender_uid = alt.kalender_uid or str(alt.id)
     vorher = o.erkundung_status
     o.erkundung_status, o.erkundung_ergebnis = "terminiert", "offen"
     await _leiter_beenden(s, o.id, "gebucht", jetzt)
@@ -385,7 +388,7 @@ class Befund:
     leitungsweg: str
     geschosse: int
     we_bestaetigt: int
-    aufwand_stunden: float
+    aufwand_stunden: float | None  # None: the server's suggestion (experience table, else rule of thumb)
     zugang_keller: bool = False
     zugang_treppenhaus: bool = False
     zugang_wohnung: bool = False
@@ -400,7 +403,7 @@ class Befund:
             f["geschosse"] = "Bitte die Zahl der Geschosse angeben (1 bis 60)."
         if not 0 <= self.we_bestaetigt <= 999:
             f["we_bestaetigt"] = "Bitte die Zahl der Wohneinheiten angeben (0 bis 999)."
-        if not 0 < self.aufwand_stunden <= 1000:
+        if self.aufwand_stunden is not None and not 0 < self.aufwand_stunden <= 1000:
             f["aufwand_stunden"] = "Bitte die Personenstunden angeben: mehr als 0 und höchstens 1000, z. B. 6,5."
         if self.eigentuemer_art not in ("privat", "weg", "hausverwaltung", "unternehmen", "unbekannt"):
             f["eigentuemer_art"] = "Unbekannte Eigentümerart."
@@ -423,6 +426,8 @@ async def erkundung_erfassen(s: AsyncSession, objekt_id: uuid.UUID, befund: Befu
     from app.vorgang.erfahrung import systemwert
 
     vorschlag = await systemwert(s, befund.we_bestaetigt, befund.leitungsweg, befund.geschosse, werte)
+    if befund.aufwand_stunden is None:
+        befund = dataclasses.replace(befund, aufwand_stunden=vorschlag.stunden)
     eid = uuid.uuid4()
     await s.execute(insert(Erkundung).values(
         id=eid, objekt_id=o.id, erfasst_am=jetzt, leitungsweg=befund.leitungsweg, geschosse=befund.geschosse,

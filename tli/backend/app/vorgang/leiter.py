@@ -29,6 +29,10 @@ from app.vorgang.mails import LIMITIERT, RAUS, SOFORT, MailObjekt, einreihen
 from app.vorgang.planung import vorschlag_fuer
 from app.vorgang.zustand import ANTWORT_GRUENDE, aktualisiere_lage
 
+def _anz(n: int, eins: str, viele: str) -> str:
+    return f"{n} {eins if n == 1 else viele}"
+
+
 ERINNERUNG = {"erkundung": {1: "erkundung_erinnerung_1", 2: "erkundung_erinnerung_2"},
               "installation": {1: "erinnerung_1", 2: "erinnerung_2"}}
 ERSATZ = {"erkundung": "erkundung_ersatz", "installation": "ersatz"}
@@ -330,8 +334,8 @@ async def vorabend_tick(s: AsyncSession, werte: dict, jetzt: datetime) -> int:
         url = f"{werte['oeffentliche_url'].rstrip('/')}/t/{token}"
         await s.execute(insert(Postausgang).values(
             id=uuid.uuid4(), art="tageslink", objekt_id=None, empfaenger=r.email,
-            betreff=f"Ihre Termine am {termin_text(tag0, tag0, tz).split(',')[0]}, {morgen:%d.%m.%Y}: {termine}",
-            text=f"Hallo {r.name},\n\nmorgen haben Sie {termine} Erkundungstermin(e). Alle Adressen und das Formular für die "
+            betreff=f"Ihre Termine am {termin_text(tag0, tag0, tz).split(',')[0]}, {morgen:%d.%m.%Y} ({termine})",
+            text=f"Hallo {r.name},\n\nmorgen haben Sie {_anz(termine, 'Erkundungstermin', 'Erkundungstermine')}. Alle Adressen und das Formular für die "
                  f"Ergebnisse finden Sie hier:\n\n{url}\n\nDer Link gilt bis morgen 12 Uhr. Bitte nicht weitergeben.",
             status="wartet" if r.email else "blockiert", grund=None if r.email else "Für den Erkunder ist keine Mail-Adresse hinterlegt.",
             erstellt_am=jetzt, faellig_am=jetzt, schluessel=f"tageslink:{t.id}", quelle="tli"))
@@ -376,7 +380,7 @@ async def aenderung_tick(s: AsyncSession, werte: dict, jetzt: datetime) -> int:
         await s.execute(insert(Postausgang).values(
             id=uuid.uuid4(), art="tageslink_aenderung", objekt_id=None, empfaenger=r.email,
             betreff=f"Änderung: Ihre Termine am {t.tag:%d.%m.%Y} ({len(jetzt_stand)})",
-            text=f"Hallo {r.name},\n\nan Ihrem Tag {t.tag:%d.%m.%Y} hat sich etwas geändert:\n\n" + "\n".join(f"• {z}" for z in zeilen)
+            text=f"Hallo {r.name},\n\nfür Ihre Termine am {t.tag:%d.%m.%Y} hat sich etwas geändert:\n\n" + "\n".join(f"• {z}" for z in zeilen)
                  + f"\n\nJetzt sind es {len(jetzt_stand)} Termine. Der Link aus der Vorabendmail zeigt schon den neuen Stand.",
             status="wartet" if r.email else "blockiert", grund=None if r.email else "Für den Erkunder ist keine Mail-Adresse hinterlegt.",
             erstellt_am=jetzt, faellig_am=jetzt, schluessel=f"tageslink_aenderung:{t.id}:{t.aenderungen}", quelle="tli"))
@@ -412,7 +416,7 @@ async def abendmail_tick(s: AsyncSession, werte: dict, jetzt: datetime) -> int:
         zeilen = "\n".join(f"• {b.beginnt.astimezone(tz):%H:%M} {o.strasse}, {o.plz} {o.ort}" for b, o in fehlt)
         await s.execute(insert(Postausgang).values(
             id=uuid.uuid4(), art="erkunder_abendmail", objekt_id=None, empfaenger=r.email,
-            betreff=f"Heute fehlen noch {len(fehlt)} Ergebnis(se)",
+            betreff=f"Heute {'fehlt' if len(fehlt) == 1 else 'fehlen'} noch {_anz(len(fehlt), 'Ergebnis', 'Ergebnisse')}",
             text=f"Hallo {r.name},\n\nfür diese Besuche von heute fehlt noch das Ergebnis:\n\n{zeilen}\n\n"
                  f"Bitte hier eintragen (gilt bis morgen 12 Uhr; der Link von heute früh gilt nicht mehr):\n{url}",
             status="wartet" if r.email else "blockiert", grund=None if r.email else "Für den Erkunder ist keine Mail-Adresse hinterlegt.",
@@ -446,3 +450,16 @@ async def nachfass_tick(s: AsyncSession, werte: dict, jetzt: datetime) -> int:
         await protokolliere(s, jetzt, "anruf_nachfass_eroeffnet", "system", b.objekt_id, buchung_id=str(b.id))
         n += 1
     return n
+
+
+async def lage_tick(s: AsyncSession, werte: dict, jetzt: datetime) -> int:
+    """A proposal whose time or reservation passed changes what an object is waiting for, but nothing writes the
+    object then. Recompute those of the last two days; returns how many objects changed their Lage."""
+    seit = jetzt - timedelta(days=2)
+    ids = (await s.execute(select(Buchung.objekt_id).where(
+        Buchung.status.in_(("vorgeschlagen", "konflikt")),
+        ((Buchung.beginnt > seit) & (Buchung.beginnt <= jetzt))
+        | ((Buchung.reserviert_bis > seit) & (Buchung.reserviert_bis <= jetzt))).distinct())).scalars().all()
+    if not ids:
+        return 0
+    return len(await aktualisiere_lage(s, list(ids), jetzt, werte["erstkontakt_ab_we"], "system"))

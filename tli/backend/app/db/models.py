@@ -123,6 +123,8 @@ class Buchung(Base):
     reserviert_bis: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # Antwortfrist eines Vorschlags
     abgesagt_grund: Mapped[str | None] = mapped_column(String(200))
     status_vor_konflikt: Mapped[str | None] = mapped_column(String(20))
+    # the calendar event this appointment continues after a move (the first booking's id); None: its own id
+    kalender_uid: Mapped[str | None] = mapped_column(String(80))
     tage: Mapped[list | None] = mapped_column(JSON)  # installation: ISO dates of the working days it covers
     personenstunden: Mapped[float | None] = mapped_column(Float)
     zugang_bestaetigt_am: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # Optimierung §15

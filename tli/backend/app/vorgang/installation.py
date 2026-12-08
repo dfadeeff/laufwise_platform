@@ -202,7 +202,7 @@ def _text(b: Buchung, tz: ZoneInfo) -> str:
 
 
 def _ics(b: Buchung, o: Objekt, werte: dict, absage: bool = False) -> str:
-    return termin_ics(b.id, b.version, b.beginnt, b.endet, "Glasfaser: Inhouse-Verkabelung",
+    return termin_ics(b.kalender_uid or b.id, b.version, b.beginnt, b.endet, "Glasfaser: Inhouse-Verkabelung",
                       f"{o.strasse}, {o.plz} {o.ort}", f"Referenz {referenz(o.id)}", absage,
                       werte["absender"].get("kontakt_email") or None)
 
@@ -461,6 +461,8 @@ async def buchen(s: AsyncSession, objekt_id: uuid.UUID, werte: dict, jetzt: date
             b.status, b.abgesagt_grund, b.version = "abgesagt", "umgebucht" if b.status == "bestaetigt" else "ersetzt", b.version + 1
         await s.flush()
         neu = await _anlegen(s, o, k, "bestaetigt", sch.stunden, None)
+        if alt is not None:  # the owner's calendar moves the event it already has
+            neu.kalender_uid = alt.kalender_uid or str(alt.id)
     if zugang:
         neu.zugang_bestaetigt_am, neu.zugang_bestaetigt_von = jetzt, "Eigentümer über den Link" if akteur == "kunde" else akteur
     vorher = o.installation_status

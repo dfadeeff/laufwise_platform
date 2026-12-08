@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ArrowDownLeft, ArrowUpRight, PhoneCall } from "lucide-react";
 import { useDaten } from "../lib/api";
-import { MAILART, datum, uhr } from "../lib/format";
+import { MAILART, MAILSTATUS, datum, uhr } from "../lib/format";
 
 type Eintrag = { zeit: string; richtung: "ein" | "aus" | "anruf"; art: string; titel: string; wer: string | null; text: string | null; id: string; status?: string };
 
@@ -14,7 +14,7 @@ export default function ObjektVerlauf({ objektId, neu = 0 }: { objektId: string;
   if (daten.length === 0) return <p className="text-sm text-text-3">Noch keine Mail und kein Anruf.</p>;
   const Icon = { ein: ArrowDownLeft, aus: ArrowUpRight, anruf: PhoneCall };
   return (
-    <ul className="grid gap-2">
+    <ul className="grid grid-cols-[minmax(0,1fr)] gap-2">
       {(alle ? daten : daten.slice(0, 8)).map((e) => {
         const I = Icon[e.richtung];
         return (
@@ -24,7 +24,7 @@ export default function ObjektVerlauf({ objektId, neu = 0 }: { objektId: string;
               <I className={`mt-0.5 size-4 shrink-0 ${e.richtung === "ein" ? "text-st-angefragt" : e.richtung === "anruf" ? "text-champagne-300" : "text-text-3"}`} />
               <span className="min-w-0 flex-1">
                 <span className="block truncate">{e.richtung === "aus" ? MAILART[e.art] ?? e.titel : e.titel}</span>
-                <span className="block truncate text-xs text-text-3">{datum(e.zeit)} {uhr(e.zeit)}{e.wer ? ` · ${e.wer}` : ""}{e.status ? ` · ${e.status}` : ""}</span>
+                <span className="block truncate text-xs text-text-3">{datum(e.zeit)} {uhr(e.zeit)}{e.wer ? ` · ${e.wer}` : ""}{e.status ? ` · ${MAILSTATUS[e.status]?.label ?? e.status}` : ""}</span>
               </span>
             </button>
             {offen === e.id && e.text && <pre className="mx-3.5 mb-3 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-ink-900 p-3 font-sans text-xs leading-relaxed text-text-2">{e.text}</pre>}

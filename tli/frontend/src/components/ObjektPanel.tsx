@@ -36,7 +36,7 @@ export default function ObjektPanel({ id, schliessen }: { id: string; schliessen
         </div>
         {fehler && <div className="p-6"><Fehler text={fehler} /></div>}
         {o && (
-          <div className="grid gap-7 px-6 py-6">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-7 px-4 py-6 sm:px-6">
             <div className="flex flex-wrap items-center gap-3">
               <StatusChip status={o.status} />
             </div>

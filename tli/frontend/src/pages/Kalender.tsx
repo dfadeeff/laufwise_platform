@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ChevronLeft, ChevronRight, Download, SlidersHorizontal, X } from "lucide-react";
 import { BuchungChip, Seitenkopf } from "../components/ui";
-import { useDaten, type KalenderAntwort, type KalenderEintrag } from "../lib/api";
+import { type KalenderAntwort, type KalenderEintrag, type KapTag, useDaten } from "../lib/api";
 import { BUCHUNG, isoTag, n } from "../lib/format";
 
 type Ansicht = "monat" | "woche" | "tag";
@@ -177,13 +177,16 @@ function Facette({ titel, werte, label, an, setze }: { titel: string; werte: str
   );
 }
 
-function KapText({ k }: { k?: { kapazitaet_we: number; belegt_we: number } }) {
+function KapText({ k }: { k?: KapTag }) {
   if (!k || !k.kapazitaet_we) return null;
-  const frei = Math.max(0, k.kapazitaet_we - k.belegt_we);
-  return <span className={`tabular text-[10px] ${frei ? "text-text-3" : "text-[#f3c26b]"}`}>{frei}/{k.kapazitaet_we} WE frei</span>;
+  // a day is full by flats or by objects (at most one object per half day and crew), whichever comes first
+  const voll = k.belegt_objekte >= k.kapazitaet_objekte;
+  const frei = voll ? 0 : Math.max(0, k.kapazitaet_we - k.belegt_we);
+  return <span className={`tabular text-[10px] ${frei ? "text-text-3" : "text-[#f3c26b]"}`}
+    title={`${k.belegt_objekte} von ${k.kapazitaet_objekte} Objekten, ${k.belegt_we} von ${k.kapazitaet_we} WE`}>{voll ? "voll" : `${frei}/${k.kapazitaet_we} WE frei`}</span>;
 }
 
-function Monat({ anker, von, bloecke, kap, mitPerson, zumTag }: { anker: Date; von: Date; bloecke: Block[]; kap: Map<string, { kapazitaet_we: number; belegt_we: number }>; mitPerson: boolean; zumTag: (t: string) => void }) {
+function Monat({ anker, von, bloecke, kap, mitPerson, zumTag }: { anker: Date; von: Date; bloecke: Block[]; kap: Map<string, KapTag>; mitPerson: boolean; zumTag: (t: string) => void }) {
   const anzahl = Math.round((zeitraum("monat", anker)[1].getTime() - von.getTime()) / 864e5) + 1;
   const tage = Array.from({ length: anzahl }, (_, i) => plus(von, i));
   const heute = isoTag(new Date());
@@ -212,11 +215,18 @@ function Monat({ anker, von, bloecke, kap, mitPerson, zumTag }: { anker: Date; v
   );
 }
 
+/** Open an object in the panel and keep the calendar's own view (art, ansicht, datum, person, projekt). */
+function mitObjekt(id: string) {
+  const p = new URLSearchParams(window.location.search);
+  p.set("objekt", id);
+  return `?${p}`;
+}
+
 function Karte({ b, mitPerson, klein = false }: { b: Block; mitPerson: boolean; klein?: boolean }) {
   const farbe = BUCHUNG[b.e.status]?.farbe ?? "var(--color-st-neutral)";
   const ab = b.e.status === "abgesagt";
   return (
-    <Link to={`?objekt=${b.e.objekt_id}`} title={`${b.e.adresse}, ${b.e.plz ?? ""} ${b.e.ort} · ${hhmm(b.von)}–${hhmm(b.bis)} · ${b.e.ressource}${b.teile > 1 ? ` · Tag ${b.teil}/${b.teile}` : ""}`}
+    <Link to={mitObjekt(b.e.objekt_id)} title={`${b.e.adresse}, ${b.e.plz ?? ""} ${b.e.ort} · ${hhmm(b.von)}–${hhmm(b.bis)} · ${b.e.ressource}${b.teile > 1 ? ` · Tag ${b.teil}/${b.teile}` : ""}`}
       className={`block overflow-hidden rounded-md border-l-[3px] bg-white/[0.04] px-1.5 py-1 leading-tight hover:bg-white/[0.08] ${ab ? "opacity-50" : ""} ${klein ? "text-[11px]" : "text-xs"}`}
       style={{ borderColor: farbe }}>
       <div className={`truncate font-medium ${ab ? "line-through" : ""}`}>{b.e.adresse} <span className="text-text-3">· {b.e.we} WE</span></div>
@@ -226,7 +236,7 @@ function Karte({ b, mitPerson, klein = false }: { b: Block; mitPerson: boolean; 
 }
 
 /** Week (7 days, one column per day) or day (one column per person). The hours follow the appointments. */
-function Raster({ tage, bloecke, kap, personen, mitPerson }: { tage: string[]; bloecke: Block[]; kap: Map<string, { kapazitaet_we: number; belegt_we: number }>; personen: { id: string; name: string }[] | null; mitPerson: boolean }) {
+function Raster({ tage, bloecke, kap, personen, mitPerson }: { tage: string[]; bloecke: Block[]; kap: Map<string, KapTag>; personen: { id: string; name: string }[] | null; mitPerson: boolean }) {
   const sichtbar = bloecke.filter((b) => tage.includes(b.tag));
   const start = Math.min(8 * 60, ...sichtbar.map((b) => b.von)), ende = Math.max(18 * 60, ...sichtbar.map((b) => b.bis));
   const h0 = Math.floor(start / 60), h1 = Math.ceil(ende / 60);
@@ -283,7 +293,7 @@ function Raster({ tage, bloecke, kap, personen, mitPerson }: { tage: string[]; b
               <div className="eyebrow mb-2 flex items-center justify-between gap-2">{new Date(`${t}T12:00:00`).toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long" })}<KapText k={kap.get(t)} /></div>
               <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
                 {liste.map((b) => (
-                  <Link key={b.e.id + t} to={`?objekt=${b.e.objekt_id}`} className={`glass flex items-center gap-3 p-3 ${b.e.status === "abgesagt" ? "opacity-50" : ""}`}>
+                  <Link key={b.e.id + t} to={mitObjekt(b.e.objekt_id)} className={`glass flex items-center gap-3 p-3 ${b.e.status === "abgesagt" ? "opacity-50" : ""}`}>
                     <span className="tabular w-11 text-sm text-text-2">{hhmm(b.von)}</span>
                     <div className="min-w-0 flex-1"><div className="truncate text-sm">{b.e.adresse}</div>
                       <div className="truncate text-xs text-text-3">{b.e.we} WE · {b.e.ort}{mitPerson ? ` · ${b.e.ressource}` : ""}{b.teile > 1 ? ` · Tag ${b.teil}/${b.teile}` : ""}</div></div>

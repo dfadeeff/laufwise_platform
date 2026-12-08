@@ -15,6 +15,7 @@ real or the demo data. Usage:
 from __future__ import annotations
 
 import asyncio
+import os
 import random
 import uuid
 from datetime import date, datetime, time, timedelta
@@ -24,7 +25,7 @@ from sqlalchemy import func, select
 from sqlalchemy.engine import make_url
 
 from app.config import settings
-from app.db.models import Buchung, Einsatzfenster, Feiertag, Kontakt, Objekt, Postausgang, Projekt, Ressource, Vorlage, VorlageVersion
+from app.db.models import Buchung, Einsatzfenster, Einstellungen, Feiertag, Kontakt, Objekt, Postausgang, Projekt, Ressource, Vorlage, VorlageVersion
 from app.db.session import get_sessionmaker
 from app.domain.vorlagen_standard import STANDARD
 from app.vorgang import aktionen, installation, klaerung, leiter, posteingang_m365, tagesreport, team
@@ -90,6 +91,9 @@ async def pruefen(sm) -> None:
 
 async def grundlage(sm, start: date) -> dict:
     async with sm() as s, s.begin():
+        # links in the preview's mails must open the preview itself, not a developer's localhost
+        url = os.environ.get("VORSCHAU_URL", "http://localhost:8079").rstrip("/")
+        await s.merge(Einstellungen(id=1, werte={"oeffentliche_url": url}, version=1))
         for art, (betreff, text) in STANDARD.items():
             await s.merge(Vorlage(art=art, betreff=betreff, text=text, version=1, freigegeben=True, freigegeben_von="Vorschau"))
             await s.merge(VorlageVersion(art=art, version=1, betreff=betreff, text=text, gespeichert_am=datetime.now(TZ),

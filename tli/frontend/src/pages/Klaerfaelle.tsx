@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import FallKarte, { Erledigen } from "../components/FallKarte";
 import { Fehler, Laden, Seitenkopf } from "../components/ui";
 import { ApiFehler, sende, useDaten, type FallSeite, type ProjektKarte } from "../lib/api";
@@ -7,6 +7,8 @@ import { n } from "../lib/format";
 import { useIstAdmin } from "../lib/rolle";
 
 const SEITE = 30;
+// these need a real decision (which object, keep or reset Outlook, which booking) – never closed in bulk
+const NICHT_SAMMELN = new Set(["sammelantwort_zuordnen", "kalender_abweichung", "doppelbuchung", "kontakt_sperre", "m365_zeile_unklar"]);
 const ANSICHTEN = [["offen", "Offen"], ["erkundet", "Erkundung schon erledigt"], ["zurueckgestellt", "Zurückgestellt"], ["gesperrt", "Gesperrte Objekte"]] as const;
 
 /** The queue: overdue first, inside each group the longest-waiting first. Filter by reason, pick several, close them in one go. */
@@ -21,7 +23,8 @@ export default function Klaerfaelle() {
   const [sendet, setSendet] = useState(false);
 
   const projekt = params.get("projekt");
-  const pfad = `klaerfaelle?${new URLSearchParams({ ansicht, limit: String(limit), ...(grund ? { grund } : {}), ...(projekt ? { projekt_id: projekt } : {}) })}`;
+  const nurAntworten = params.get("nur") === "antworten";
+  const pfad = `klaerfaelle?${new URLSearchParams({ ansicht, limit: String(limit), ...(grund ? { grund } : {}), ...(projekt ? { projekt_id: projekt } : {}), ...(nurAntworten ? { ohne_anrufe: "true" } : {}) })}`;
   const { daten: projekte } = useDaten<ProjektKarte[]>(projekt ? "projekte" : null);
   const { daten, fehler } = useDaten<FallSeite>(pfad, neu);
   const { daten: gruende } = useDaten<Record<string, { text: string }>>("klaerfaelle/gruende");
@@ -51,6 +54,10 @@ export default function Klaerfaelle() {
       {projekt && (
         <p className="mb-3 text-sm text-text-2">Nur Projekt <span className="text-text">{projekte?.find((p) => p.id === projekt)?.name ?? "…"}</span> ·{" "}
           <button onClick={() => setze("projekt", null)} className="text-champagne-300 hover:text-champagne-100">alle Projekte zeigen</button></p>
+      )}
+      {nurAntworten && (
+        <p className="mb-3 text-sm text-text-2">Ohne Anrufe – die stehen in der <Link to="/anrufliste" className="text-champagne-300 hover:text-champagne-100">Anrufliste</Link> ·{" "}
+          <button onClick={() => setze("nur", null)} className="text-champagne-300 hover:text-champagne-100">alle Klärfälle zeigen</button></p>
       )}
       <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Ansicht">
         {ANSICHTEN.map(([k, v]) => (
@@ -92,8 +99,8 @@ export default function Klaerfaelle() {
           <div className="mb-3 flex items-center justify-between text-xs text-text-3">
             <span>{n(daten.gesamt)} {daten.gesamt === 1 ? "Fall" : "Fälle"}</span>
             {daten.items.length > 1 && (
-              <button onClick={() => setAuswahl(Object.keys(auswahl).length ? {} : Object.fromEntries(daten.items.map((f) => [f.id, f.version])))} className="hover:text-text-2">
-                {Object.keys(auswahl).length ? "Keinen wählen" : "Alle sichtbaren wählen"}
+              <button onClick={() => setAuswahl(Object.keys(auswahl).length ? {} : Object.fromEntries(daten.items.filter((f) => !NICHT_SAMMELN.has(f.grund)).map((f) => [f.id, f.version])))} className="hover:text-text-2">
+                {Object.keys(auswahl).length ? "Keinen wählen" : "Alle sichtbaren wählen (ohne Fälle, die eine Entscheidung brauchen)"}
               </button>
             )}
           </div>

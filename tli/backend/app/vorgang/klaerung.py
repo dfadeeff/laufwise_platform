@@ -130,7 +130,7 @@ def _sortierung(f: Fall) -> tuple:
 
 
 async def faelle(s: AsyncSession, jetzt: datetime, *, projekt_id: uuid.UUID | None = None, grund: str | None = None,
-                 ansicht: str = "offen", objekt_id: uuid.UUID | None = None) -> list[Fall]:
+                 ansicht: str = "offen", objekt_id: uuid.UUID | None = None, ohne_anrufe: bool = False) -> list[Fall]:
     """`ansicht`: offen (not snoozed, object not locked) | zurueckgestellt | gesperrt | erkundet (the survey is
     already done — Cockpit left 134 such cases open) | alle_offen."""
     q = (select(Klaerfall, Objekt, Kontakt, Eingang.text)
@@ -144,6 +144,8 @@ async def faelle(s: AsyncSession, jetzt: datetime, *, projekt_id: uuid.UUID | No
         q = q.where(Klaerfall.grund == grund)
     if objekt_id:
         q = q.where(Klaerfall.objekt_id == objekt_id)
+    if ohne_anrufe:  # what Heute calls „Antworten entscheiden“; the calls have their own list
+        q = q.where(Klaerfall.grund.not_in([g for g, x in GRUENDE.items() if x.anruf is not None]))
     zurueck = and_(Klaerfall.zurueck_bis.is_not(None), Klaerfall.zurueck_bis > jetzt)
     gesperrt = Objekt.sperre.is_not(None)
     if ansicht == "offen":
@@ -292,11 +294,8 @@ async def anrufliste(s: AsyncSession, jetzt: datetime, projekt_id: uuid.UUID | N
     """Anrufbar: open, not snoozed, object not locked, a call reason. One line per object (its most
     urgent reason), one card per phone number — a Hausverwaltung with five houses is one call."""
     anrufgruende = [g for g, x in GRUENDE.items() if x.anruf is not None]
-    ruhend = await projekte.ruhende_projekte(s)
-    ruhende_objekte = set((await s.execute(select(Objekt.id).where(Objekt.projekt_id.in_(ruhend))))
-                          .scalars()) if ruhend else set()
-    rows = [f for f in await faelle(s, jetzt, projekt_id=projekt_id)
-            if f.grund in anrufgruende and f.objekt_id and f.objekt_id not in ruhende_objekte]
+    # a resting project: faelle() already drops its cases from before the rest, as in Klärfälle and on Heute
+    rows = [f for f in await faelle(s, jetzt, projekt_id=projekt_id) if f.grund in anrufgruende and f.objekt_id]
     je_objekt: dict[uuid.UUID, Fall] = {}
     for f in rows:
         alt = je_objekt.get(f.objekt_id)

@@ -39,18 +39,20 @@ async def test_filter_personen_und_export(s, welt):
     k = await kalender.ansicht(s, welt["werte"], TAG, TAG + timedelta(days=6), "erkundung")
     namen = {p["name"]: p["aktiv"] for p in k["personen"]}
     assert namen["Ausgeschieden"] is False and namen["Test Erkunder"] is True  # gone, but their appointment shows
-    assert len(k["eintraege"]) == 4 and {x["status"] for x in k["eintraege"]} == {"bestaetigt", "abgesagt"}
+    # cancelled ones are counted for the filter but drawn only when asked for (audit 2026-12-08 (2))
+    assert len(k["eintraege"]) == 3 and {x["status"] for x in k["eintraege"]} == {"bestaetigt"}
+    assert k["zaehler"]["abgesagt"] == 1
     assert any(x["beginnt"].astimezone(TZ).weekday() == 5 for x in k["eintraege"])  # weekends are not dropped
     assert k["zaehler"]["bestaetigt"] == 3
 
     nur = await kalender.ansicht(s, welt["werte"], TAG, TAG + timedelta(days=6), "erkundung", ressource_id=weg.id)
     assert [x["adresse"] for x in nur["eintraege"]] == ["Buchenweg 2"]
-    assert len((await kalender.ansicht(s, welt["werte"], TAG, TAG, "erkundung", plz=["47999"]))["eintraege"]) == 2
+    assert len((await kalender.ansicht(s, welt["werte"], TAG, TAG, "erkundung", plz=["47999"]))["eintraege"]) == 1  # the other is cancelled
     assert len((await kalender.ansicht(s, welt["werte"], TAG, TAG, "erkundung", q="ahorn"))["eintraege"]) == 1
     assert len((await kalender.ansicht(s, welt["werte"], TAG, TAG, "erkundung", status=["abgesagt"]))["eintraege"]) == 1
 
     csv = kalender.als_csv(k).decode("utf-8-sig")
-    assert csv.splitlines()[0].startswith("Datum;Von;Bis;") and csv.count("\n") == 5 and "Ahornweg 1" in csv
+    assert csv.splitlines()[0].startswith("Datum;Von;Bis;") and csv.count("\n") == 4 and "Ahornweg 1" in csv
     ics = kalender.als_ics(k)
     assert ics.count("BEGIN:VEVENT") == 3  # only confirmed ones go to other calendars
     assert "METHOD:PUBLISH" in ics and "Buchenweg 2" in ics

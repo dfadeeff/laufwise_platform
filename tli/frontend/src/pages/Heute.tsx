@@ -17,13 +17,16 @@ function gruss(d: Date) {
 import { anz, n, tagLang, uhr } from "../lib/format";
 import { useOeffneObjekt } from "../lib/objekt";
 
+const morgen = (iso: string) => { const d = new Date(`${iso}T12:00:00`); d.setDate(d.getDate() + 1); return d.toISOString().slice(0, 10); };
+
 /** „Was muss ich heute tun?“ Every card shows only when there is something to do. */
 export default function Heute() {
   const [neu, setNeu] = useState(0);
+  const [anrufMeldung, setAnrufMeldung] = useState<string | null>(null);
   const [params] = useSearchParams();
   const projekt = params.get("projekt");
   const { daten: h, fehler } = useDaten<HeuteT>(projekt ? `heute?projekt_id=${projekt}` : "heute", neu);
-  const { daten: u } = useDaten<UebersichtT>("uebersicht");
+  const { daten: u } = useDaten<UebersichtT>(projekt ? `uebersicht?projekt_id=${projekt}` : "uebersicht");
   const ich = useIch();
   const vorname = ich?.name && !ich.name.startsWith("Lokal") ? ich.name.split(" ")[0] : "TLI";
   const oeffne = useOeffneObjekt();
@@ -31,7 +34,8 @@ export default function Heute() {
 
   if (fehler) return <Fehler text={fehler} />;
   if (!h) return <Laden />;
-  const nichts = h.antworten_gesamt + h.anrufe_gesamt + h.unzugeordnet + h.ergebnisse_fehlen + h.erkundungen_heute.length + h.installationen_heute.length === 0;
+  const nichts = h.antworten_gesamt + h.anrufe_gesamt + h.unzugeordnet + h.ergebnisse_fehlen + h.erkundungen_heute.length
+    + h.installationen_heute.length + h.support_offen + h.postausgang_wartet + h.fehlt.length + h.excel_fragen + h.assistent_offen === 0;
 
   return (
     <>
@@ -42,7 +46,7 @@ export default function Heute() {
           <p className="mt-2 max-w-2xl text-sm text-text-2">Antworten entscheiden, anrufen, Ergebnisse nachtragen – in dieser Reihenfolge.</p>
         </div>
         <div className="grid grid-cols-3 gap-2 text-center sm:flex sm:gap-3">
-          <Zahl titel="Entscheiden" wert={h.antworten_gesamt} ziel="/klaerfaelle" />
+          <Zahl titel="Entscheiden" wert={h.antworten_gesamt} ziel="/klaerfaelle?nur=antworten" />
           <Zahl titel="Anrufen" wert={h.anrufe_gesamt} ziel="/anrufliste" />
           <Zahl titel="Zusagen diese Woche" wert={h.zusagen_woche} />
         </div>
@@ -74,7 +78,7 @@ export default function Heute() {
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-6">
           {h.antworten_gesamt > 0 && (
             <section>
-              <Kopf icon={ListChecks} titel="Antworten entscheiden" zahl={h.antworten_gesamt} ziel="/klaerfaelle" text={`Alle ${anz(h.antworten_gesamt, "Klärfall", "Klärfälle")}`} />
+              <Kopf icon={ListChecks} titel="Antworten entscheiden" zahl={h.antworten_gesamt} ziel="/klaerfaelle?nur=antworten" text={`Alle ${anz(h.antworten_gesamt, "Klärfall", "Klärfälle")}`} />
               <div className="grid grid-cols-[minmax(0,1fr)] gap-3">{h.antworten.map((f) => <FallKarte key={`${f.id}-${f.version}`} f={f} geaendert={neuLaden} />)}</div>
               {(h.klaerfaelle_gesperrt > 0 || h.klaerfaelle_zurueckgestellt > 0) && (
                 <p className="mt-3 text-xs text-text-3">
@@ -92,7 +96,8 @@ export default function Heute() {
             <section>
               <Kopf icon={PhoneCall} titel="Anrufen" zahl={h.anrufe_gesamt} ziel="/anrufliste" text="Zur Anrufliste" />
               <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
-                {h.anrufe.slice(0, 3).map((g) => <AnrufKarte key={g.telefon ?? g.eintraege[0].objekt_id} g={g} geaendert={neuLaden} />)}
+                {anrufMeldung && <p role="status" className="text-sm text-text-2">{anrufMeldung}</p>}
+                {h.anrufe.slice(0, 3).map((g) => <AnrufKarte key={g.telefon ?? g.eintraege[0].objekt_id} g={g} geaendert={(m) => { setAnrufMeldung(m ?? null); neuLaden(); }} />)}
               </div>
               {h.anrufe_ohne_telefon > 0 && <p className="mt-2 text-xs text-text-3">{h.anrufe_ohne_telefon} davon ohne Telefonnummer.</p>}
             </section>
@@ -114,7 +119,7 @@ export default function Heute() {
                 </ul>
               ) : <p className="text-sm text-text-2">Heute keine Erkundung.</p>}
               <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1 border-t border-line pt-3 text-xs text-text-2">
-                {h.erkundungen_morgen > 0 && <Link to="/kalender" className="hover:text-text">Morgen {h.erkundungen_morgen}</Link>}
+                {h.erkundungen_morgen > 0 && <Link to={`/kalender?ansicht=tag&datum=${morgen(h.datum)}`} className="hover:text-text">Morgen {h.erkundungen_morgen}</Link>}
                 {h.ergebnisse_fehlen > 0 && <Link to="/objekte?status=erkundung_bestaetigt" className="text-[#f3c26b] hover:text-text">Bei {h.ergebnisse_fehlen} vergangenen fehlt das Ergebnis</Link>}
                 <Link to="/team" className="hover:text-text">Tageslinks</Link>
               </div>

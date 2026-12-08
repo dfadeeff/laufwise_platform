@@ -64,6 +64,8 @@ async def ansicht(s: AsyncSession, werte: dict, von: date, bis: date, art: str, 
         zaehler[b.status] = zaehler.get(b.status, 0) + 1
         if status and b.status not in status:
             continue
+        if not status and b.status == "abgesagt":  # counted in the facet, shown only when asked for
+            continue
         eintraege.append({"id": b.id, "art": b.art, "status": b.status, "beginnt": b.beginnt, "endet": b.endet, "tage": tage,
                           "ressource_id": r.id, "ressource": r.name, "objekt_id": o.id, "adresse": o.strasse, "plz": o.plz,
                           "ort": o.ort, "we": o.we, "projekt": pname, "personenstunden": b.personenstunden,
@@ -74,17 +76,21 @@ async def ansicht(s: AsyncSession, werte: dict, von: date, bis: date, art: str, 
     if art == "installation":
         ft = await feiertage(s)
         trupps = [t for t in await installation.trupps(s) if not ressource_id or t.id == ressource_id]
-        max_we = installation.regeln(werte).max_we_je_tag
+        rg = installation.regeln(werte)
+        max_we = rg.max_we_je_tag
         belegt: dict[date, int] = {}
+        objekte: dict[date, int] = {}
         for b, o, _, _ in rows:
             if b.status in LIVE and (not ressource_id or b.ressource_id == ressource_id):
                 for t in _tage(b, tz):
                     belegt[t] = belegt.get(t, 0) + o.we
+                    objekte[t] = objekte.get(t, 0) + 1
         t = von
         while t <= bis:
             da = 0 if t in ft else sum(1 for tr in trupps if t.isoweekday() in tr.arbeitstage
                                       and not any(v <= t <= w for v, w in tr.abwesend))
-            tage_out.append({"datum": t, "kapazitaet_we": da * max_we, "belegt_we": belegt.get(t, 0)})
+            tage_out.append({"datum": t, "kapazitaet_we": da * max_we, "belegt_we": belegt.get(t, 0),
+                             "kapazitaet_objekte": da * rg.max_objekte_je_tag, "belegt_objekte": objekte.get(t, 0)})
             t += timedelta(days=1)
 
     return {"art": art, "von": von, "bis": bis, "eintraege": eintraege, "zaehler": zaehler, "plz": alle_plz, "tage": tage_out,

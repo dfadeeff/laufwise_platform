@@ -140,7 +140,6 @@ export default function Tagesreport() {
               <h2 className="mb-1 font-semibold">Stand aller Objekte</h2>
               <p className="mb-4 text-sm text-text-2">{anz(r.kennzahlen.objekte, "Objekt", "Objekte")}</p>
               <StatusBar status={r.kennzahlen.status} gesamt={r.kennzahlen.objekte} />
-              <p className="mt-3 text-xs text-text-3">Installation: noch keine Termine (Etappe 2).</p>
             </div>
           </section>
 

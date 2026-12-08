@@ -11,6 +11,7 @@ const ERGEBNIS: Record<string, string> = { erreicht: "Erreicht", nicht_erreicht:
 /** Who to call, most urgent first. One card per phone number: a Hausverwaltung with five houses is one call. */
 export default function Anrufliste() {
   const [neu, setNeu] = useState(0);
+  const [gespeichert, setGespeichert] = useState<string | null>(null);
   const [params] = useSearchParams();
   const projekt = params.get("projekt");
   const { daten, fehler } = useDaten<AnrufGruppe[]>(projekt ? `anrufliste?projekt_id=${projekt}` : "anrufliste", neu);
@@ -21,27 +22,29 @@ export default function Anrufliste() {
       <Seitenkopf eyebrow="Telefon" titel="Anrufliste"
         unter="Rückrufwünsche und ausfallende Termine zuerst. „Nicht erreicht“ nimmt den Anruf bis zum nächsten Werktag von der Liste; jeder Versuch bleibt am Objekt stehen." />
       {fehler && <Fehler text={fehler} />}
+      {gespeichert && <p role="status" className="mb-4 rounded-xl border border-st-installation/40 bg-st-installation/[0.06] px-4 py-3 text-sm">{gespeichert}</p>}
       {!daten && !fehler && <Laden />}
       {daten && daten.length === 0 && (
         <div className="glass p-8 text-center text-sm text-text-2">Niemand anzurufen. Gesperrte Objekte stehen nie auf dieser Liste.</div>
       )}
       {mit.length > 0 && (
         <section className="grid gap-3">
-          {mit.map((g) => <Karte key={g.telefon} g={g} geaendert={() => setNeu((x) => x + 1)} />)}
+          {mit.map((g) => <Karte key={g.telefon} g={g} geaendert={(m) => { setGespeichert(m ?? null); setNeu((x) => x + 1); }} />)}
         </section>
       )}
       {ohne.length > 0 && (
         <section className="mt-10">
           <h2 className="mb-1 flex items-center gap-2 text-lg font-semibold tracking-tight"><PhoneOff className="size-4 text-text-3" />Ohne Telefonnummer</h2>
           <p className="mb-4 text-sm text-text-2">Hier fehlt die Nummer. Im Objekt eine Mail-Adresse oder Nummer nachtragen – oder über die OXG-Liste klären.</p>
-          <div className="grid gap-3">{ohne.map((g) => <Karte key={g.eintraege[0].objekt_id} g={g} geaendert={() => setNeu((x) => x + 1)} />)}</div>
+          <div className="grid gap-3">{ohne.map((g) => <Karte key={g.eintraege[0].objekt_id} g={g} geaendert={(m) => { setGespeichert(m ?? null); setNeu((x) => x + 1); }} />)}</div>
         </section>
       )}
     </>
   );
 }
 
-export function Karte({ g, geaendert }: { g: AnrufGruppe; geaendert: () => void }) {
+/** `geaendert(text)`: the card may leave the list after saving, so the page shows what happened. */
+export function Karte({ g, geaendert }: { g: AnrufGruppe; geaendert: (meldung?: string) => void }) {
   const oeffne = useOeffneObjekt();
   const [offen, setOffen] = useState(false);
   const [ergebnis, setErgebnis] = useState("erreicht");
@@ -54,8 +57,9 @@ export function Karte({ g, geaendert }: { g: AnrufGruppe; geaendert: () => void 
     setSendet(true); setMeldung(null);
     try {
       const r = await sende<{ wieder_am: string | null }>("POST", "anrufe", { objekt_ids: g.eintraege.map((e) => e.objekt_id), ergebnis, notiz });
-      setMeldung(r.wieder_am ? `Gespeichert. Wieder auf der Liste am ${datum(r.wieder_am)}.` : "Gespeichert.");
-      setOffen(false); setNotiz(""); geaendert();
+      const text = `${g.kontakt ?? g.telefon ?? "Anruf"}: gespeichert.${r.wieder_am ? ` Wieder auf der Liste am ${datum(r.wieder_am)}.` : ""}`;
+      setMeldung(text);
+      setOffen(false); setNotiz(""); geaendert(text);
     } catch (e) { setMeldung(e instanceof ApiFehler ? e.message : "Nicht gespeichert."); }
     finally { setSendet(false); }
   }

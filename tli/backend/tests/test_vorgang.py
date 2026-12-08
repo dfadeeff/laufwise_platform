@@ -439,3 +439,41 @@ async def test_unbestaetigter_vorschlag_kommt_vor_dem_termin_auf_die_anrufliste(
     o2 = await objekt(s, welt, strasse="Teststraße 9")
     b2 = await aktionen.vorschlag_senden(s, o2.id, aus, MONTAG, "test", erwartet=o2.version)
     assert await leiter.nachfass_tick(s, aus, b2.beginnt - timedelta(hours=2)) == 0
+
+
+async def test_ohne_stunden_nimmt_der_server_seinen_vorschlag(s, welt):
+    """Audit 2026-12-08 (2): an empty effort field sent the browser's hard-coded rule of thumb; now the server's
+    suggestion (experience table or rule of thumb from the settings) is used."""
+    o = await objekt(s, welt, we=6)
+    befund = aktionen.Befund(leitungsweg="treppenhaus", geschosse=4, we_bestaetigt=6, aufwand_stunden=None)
+    e = await aktionen.erkundung_erfassen(s, o.id, befund, welt["werte"], MONTAG, "test", "buero")
+    assert e.aufwand_stunden == e.aufwand_vorschlag and e.aufwand_stunden > 0
+
+
+async def test_lage_folgt_einem_verstrichenen_vorschlag(s, welt):
+    """Audit 2026-12-08 (2): when a proposal's time passed nothing rewrote the object, so its Lage stayed
+    „Antwort offen“; the clock now recomputes those objects."""
+    o = await objekt(s, welt)
+    b = await aktionen.vorschlag_senden(s, o.id, welt["werte"], MONTAG, "test", erwartet=o.version)
+    await s.execute(update(Objekt).where(Objekt.id == o.id).values(lage="veraltet"))
+    assert await leiter.lage_tick(s, welt["werte"], b.beginnt + timedelta(hours=1)) == 1
+    await s.refresh(o)
+    assert o.lage != "veraltet"
+    assert await leiter.lage_tick(s, welt["werte"], b.beginnt + timedelta(hours=2)) == 0  # once per passed proposal
+
+
+async def test_umbuchen_aendert_den_kalendereintrag_statt_einen_zweiten_anzulegen(s, welt):
+    """Audit 2026-12-08 (2): each booking had its own calendar UID, so a move left the old event in the
+    owner's calendar. The moved appointment keeps the first UID with a higher SEQUENCE."""
+    o = await objekt(s, welt)
+    await aktionen.vorschlag_senden(s, o.id, welt["werte"], MONTAG, "test", erwartet=o.version)
+    erst = await aktionen.buchen(s, o.id, welt["werte"], MONTAG + timedelta(minutes=5), "kunde")
+    neu_beginn = erst.beginnt + timedelta(days=1)
+    zweit = await aktionen.buchen(s, o.id, welt["werte"], MONTAG + timedelta(minutes=10), "kunde", beginnt=neu_beginn)
+    dritt = await aktionen.buchen(s, o.id, welt["werte"], MONTAG + timedelta(minutes=20), "kunde", beginnt=neu_beginn + timedelta(hours=1))
+    icss = [m.anhang_ics for m in await mails(s, o.id) if m.art == "erkundung_bestaetigung"]
+    uids = {re.search(r"UID:(\S+)", x).group(1) for x in icss}
+    assert len(icss) == 3 and uids == {f"{erst.id}@tli-terminierung"}
+    seqs = [int(re.search(r"SEQUENCE:(\d+)", x).group(1)) for x in icss]
+    assert seqs == sorted(seqs) and seqs[0] > 1  # grows over time, across the moved bookings
+    assert zweit.id != dritt.id

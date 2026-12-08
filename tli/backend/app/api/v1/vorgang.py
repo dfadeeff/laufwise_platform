@@ -69,7 +69,7 @@ class BefundIn(Version):
     leitungsweg: str
     geschosse: int
     we_bestaetigt: int
-    aufwand_stunden: float
+    aufwand_stunden: float | None = None  # empty: the server's suggestion
     zugang_keller: bool = False
     zugang_treppenhaus: bool = False
     zugang_wohnung: bool = False

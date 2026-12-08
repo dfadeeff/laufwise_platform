@@ -165,7 +165,7 @@ der bisher vorgeschlagene Installationstermin entfällt leider. Wir schlagen Ihn
 
 {_GRUSS}"""),
     "bestaetigung": (
-        "Bestätigt: Glasfaser-Installation {{termin}}",
+        "Bestätigt: Glasfaser-Installation am {{termin}}",
         f"""{{{{anrede}}}},
 
 vielen Dank. Die Glasfaser-Installation in Ihrem Gebäude ist eingeplant:
