@@ -1,0 +1,17 @@
+# personal data must never enter git
+*.xlsx
+*.xls
+*.csv
+*.ics
+exports/
+dumps/
+.env
+.env.*
+__pycache__/
+node_modules/
+backend/static/
+.venv/
+backend/demo.log
+*.log
+*.egg-info/
+*.tsbuildinfo

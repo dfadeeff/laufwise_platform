@@ -1,0 +1,63 @@
+# A confirmed booking mirrored into the Outlook calendar of its Erkunder or Trupp (ADR-0002 D2/D3).
+# The booking in our database is the truth; the calendar event carries its id and version as extended
+# properties. Each step is judged against the calendar itself, read again after the write.
+# `ereignis` = {anzahl: events carrying this booking id, passt: exactly one, at the booking's time and version}
+runbook: kalender_termin
+version: 1
+risk: medium
+
+state:
+  ereignis:
+    provider: graph_kalender
+    query: ereignis
+
+steps:
+  - id: eintragen
+    description: Termin in den Kalender der Ressource eintragen
+    preconditions:
+      - check: ereignis.anzahl == 0
+        else: "schon_eingetragen"
+    tools: [graph.termin_eintragen]
+    execute:
+      adapter: graph_kalender
+      tool: graph.termin_eintragen
+    postconditions:
+      - check: ereignis.anzahl == 1
+        else: "nicht_im_kalender"
+      - check: ereignis.passt == true
+        else: "zeit_passt_nicht"
+    verify:
+      retries: 4
+      backoff_s: 2
+
+  - id: verschieben
+    description: Termin im Kalender auf die neue Zeit legen (wir haben umgebucht)
+    preconditions:
+      - check: ereignis.anzahl == 1
+        else: "nicht_genau_ein_termin"
+    tools: [graph.termin_verschieben]
+    execute:
+      adapter: graph_kalender
+      tool: graph.termin_verschieben
+    postconditions:
+      - check: ereignis.passt == true
+        else: "zeit_passt_nicht"
+    verify:
+      retries: 4
+      backoff_s: 2
+
+  - id: austragen
+    description: Abgesagten Termin aus dem Kalender nehmen
+    preconditions:
+      - check: ereignis.anzahl >= 1
+        else: "nicht_im_kalender"
+    tools: [graph.termin_austragen]
+    execute:
+      adapter: graph_kalender
+      tool: graph.termin_austragen
+    postconditions:
+      - check: ereignis.anzahl == 0
+        else: "noch_im_kalender"
+    verify:
+      retries: 4
+      backoff_s: 2

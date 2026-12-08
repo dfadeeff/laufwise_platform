@@ -1,0 +1,35 @@
+# One mail from the termin@ mailbox (ARCHITECTURE §8). The mail was composed and checked against our rules
+# (lock, template approved, send window, daily limit) when it was claimed; it exists as a draft in the
+# mailbox. This step decides only what can be decided against the mailbox itself:
+#   - never twice: not yet in Sent Items, and the draft is still a draft;
+#   - "sent" means found in Sent Items under its Internet-Message-ID — not "Graph said 202".
+runbook: mail_senden
+version: 1
+risk: medium
+
+state:
+  entwurf:
+    provider: graph_mail
+    query: entwurf
+  gesendet:
+    provider: graph_mail
+    query: gesendet
+
+steps:
+  - id: senden
+    description: Den Entwurf aus dem Postfach termin@ versenden
+    preconditions:
+      - check: gesendet.count == 0
+        else: "schon_gesendet"
+      - check: entwurf.isDraft == true
+        else: "kein_entwurf"
+    tools: [graph.mail_senden]
+    execute:
+      adapter: graph_mail
+      tool: graph.mail_senden
+    postconditions:
+      - check: gesendet.count == 1
+        else: "nicht_in_gesendete_elemente"
+    verify:
+      retries: 4
+      backoff_s: 3
