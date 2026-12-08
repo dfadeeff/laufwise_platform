@@ -1,0 +1,59 @@
+name: TLI
+
+# The TLI Terminierung app (tli/) is a separate application on the laufwise engine: its own
+# dependencies, database and migrations. This workflow tests it on its own, and only when tli/
+# (or this file) changes, so the platform's CI and TLI's never block each other.
+on:
+  push:
+    branches: ["**"]
+    paths: ["tli/**", ".github/workflows/tli.yml"]
+  pull_request:
+    branches: ["**"]
+    paths: ["tli/**", ".github/workflows/tli.yml"]
+
+concurrency:
+  group: tli-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: tli backend (migrate · test)
+    runs-on: ubuntu-latest
+    services:
+      # A throwaway database. The tests run in a transaction that is rolled back.
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: tli
+          POSTGRES_PASSWORD: tli
+          POSTGRES_DB: tli
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U tli"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql+asyncpg://tli:tli@localhost:5432/tli
+    defaults:
+      run:
+        working-directory: tli/backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13" # as tli/Dockerfile
+          cache: pip
+          cache-dependency-path: tli/backend/pyproject.toml
+
+      - name: Install (app + pinned laufwise engine)
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Apply migrations
+        run: alembic upgrade head
+
+      - name: Test (pytest)
+        run: pytest -q
