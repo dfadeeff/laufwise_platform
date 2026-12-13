@@ -213,7 +213,15 @@ def _review(dest: Any, *, skipped: list[Any], gone: list[Any]) -> list[dict[str,
         if failure is None:
             try:
                 copy = dest.find_appointment(appt.ref)
-                if copy is None:
+                if kind == "moved" and copy is not None and _is_cancelled(copy):
+                    # The practice cancelled our copy. If it booked the visit again by hand, that
+                    # entry is the appointment; if not, thevea no longer holds a visit the source
+                    # still has, and only a person can say which side is right.
+                    cancelled_copy, copy = copy, _same_slot(dest, appt)
+                    by_hand = copy is not None
+                    if copy is None:
+                        kind, copy = "cancelled_in_thevea", cancelled_copy
+                elif copy is None:
                     copy = _same_slot(dest, appt)
                     by_hand = copy is not None
             except Exception as exc:  # noqa: BLE001 — recorded on the entry, never swallowed
@@ -235,11 +243,17 @@ def _review(dest: Any, *, skipped: list[Any], gone: list[Any]) -> list[dict[str,
             review.append({"kind": "already_booked", **entry, **times})
         elif kind == "moved" and source_start != dest_start:
             review.append({"kind": kind, **entry, **times})
+        elif kind == "cancelled_in_thevea":
+            review.append({"kind": kind, **entry, **times})
         elif kind == "cancelled_in_source":
-            if str((copy.raw or {}).get("status") or "").upper() in _CANCELLED_STATUSES:
+            if _is_cancelled(copy):
                 continue  # already cancelled in thevea too
             review.append({"kind": kind, **entry, **times, "source_status": _source_status(appt)})
     return review
+
+
+def _is_cancelled(copy: Any) -> bool:
+    return str((copy.raw or {}).get("status") or "").upper() in _CANCELLED_STATUSES
 
 
 def _same_slot(dest: Any, appt: Any) -> Any:
