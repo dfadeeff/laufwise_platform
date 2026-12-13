@@ -254,6 +254,7 @@ class DoctolibConnector:
         self._relogin = relogin
         self._relogin_tried = False
         self._motives: dict[int, str] | None = None  # lazy: only an import that reads needs it
+        self._scanned: dict[str, Appointment] | None = None  # get_appointment's one scan
         self._authed = False
         self._csrf: str | None = None  # lazy: only a block write needs it
         if session_cookie:
@@ -529,11 +530,16 @@ class DoctolibConnector:
 
     def get_appointment(self, ref: str) -> Appointment | None:
         """One appointment by its opaque id — scans the configured window (no per-id endpoint is
-        wired). Re-grounds each governed run against live state."""
-        for appt in self.list_appointments({}):
-            if appt.ref == ref:
-                return appt
-        return None
+        wired). Re-grounds each governed run against live state.
+
+        The scan is kept for the life of this connector. One governed run asks for the same
+        appointment several times (source pre- and postconditions, the destination's same-slot
+        check), and each scan reads every agenda over the whole window, so without this one
+        appointment cost four to six full reads of the practice's calendar. A run builds its own
+        connector, so every run still reads doctolib afresh."""
+        if self._scanned is None:
+            self._scanned = {appt.ref: appt for appt in self.list_appointments({})}
+        return self._scanned.get(ref)
 
 
 # --- capture-dependent HTML helpers (Keycloak login form) -------------------------------------

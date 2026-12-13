@@ -609,9 +609,15 @@ class TheveaConnector:
                 "resourceIds": [],
             },
         )
-        for termin in data.get("termine") or []:
-            if isinstance(termin, dict) and ref in (termin.get("bemerkung") or ""):
-                return Appointment(ref=ref, start=termin.get("from", ""), raw=termin)
+        copies = [
+            t for t in data.get("termine") or []
+            if isinstance(t, dict) and ref in (t.get("bemerkung") or "")
+        ]
+        # A copy the practice cancelled and booked again carries the ref twice: the live one is
+        # the appointment. A cancelled one is returned only when it is all there is.
+        copies.sort(key=lambda t: str(t.get("status") or "").upper() in _CANCELLED_STATUSES)
+        for termin in copies[:1]:
+            return Appointment(ref=ref, start=termin.get("from", ""), raw=termin)
         return None
 
     def find_same_slot(self, patient: Patient, start: str) -> Appointment | None:

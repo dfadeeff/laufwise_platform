@@ -1269,12 +1269,14 @@ function ImportReview({ job }: { job: ImportJob }) {
   const review = job.review ?? [];
   const moved = review.filter((r) => r.kind === "moved");
   const cancelled = review.filter((r) => r.kind === "cancelled_in_source");
+  const cancelledHere = review.filter((r) => r.kind === "cancelled_in_thevea");
   const booked = review.filter((r) => r.kind === "already_booked");
   const unchecked = review.filter((r) => r.kind === "unchecked");
   const forced = job.forced ?? [];
   if (
     !moved.length &&
     !cancelled.length &&
+    !cancelledHere.length &&
     !booked.length &&
     !unchecked.length &&
     !job.failed.length &&
@@ -1306,6 +1308,17 @@ function ImportReview({ job }: { job: ImportJob }) {
         {cancelled.map((r) => (
           <ReviewRow key={r.ref} job={job} refId={r.ref} name={r.patient}>
             thevea {formatBerlin(r.dest_start)} · source status {r.source_status}
+          </ReviewRow>
+        ))}
+      </ReviewGroup>
+      <ReviewGroup
+        title="Cancelled in thevea, still booked in the source"
+        hint="The practice cancelled this copy, but the patient is still booked in the source. Cancel it there too, or book it again in thevea."
+        count={cancelledHere.length}
+      >
+        {cancelledHere.map((r) => (
+          <ReviewRow key={r.ref} job={job} refId={r.ref} name={r.patient}>
+            source {formatBerlin(r.source_start)} · thevea {formatBerlin(r.dest_start)} (cancelled)
           </ReviewRow>
         ))}
       </ReviewGroup>

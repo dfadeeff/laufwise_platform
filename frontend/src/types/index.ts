@@ -199,7 +199,7 @@ export interface ImportJob {
 }
 
 export interface ImportReviewItem {
-  kind: "moved" | "cancelled_in_source" | "already_booked" | "unchecked";
+  kind: "moved" | "cancelled_in_source" | "cancelled_in_thevea" | "already_booked" | "unchecked";
   ref: string;
   patient?: string | null;
   source_start?: string; // ISO UTC
